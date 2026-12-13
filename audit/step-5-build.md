@@ -185,3 +185,34 @@ context: How much did credit notes reduce revenue last quarter?). ...
 
 App log: `recorded run skipped: 20261213-235959-000-context.json: ValueError: not a recorded run (the file holds a JSON list)`.
 Header: [replay-not-ready-5-of-6-unreadable.png](step-5-screens/replay-state/replay-not-ready-5-of-6-unreadable.png).
+
+## Realistic data estate (14 December 2026)
+
+main's data estate (16 more data tables, `audit\estate-measurement.md`) is merged here. The workbook
+hash changed, so the six recordings from 13 December no longer matched it. They are kept in
+`replay\superseded\` and were replaced by six new ones, recorded through `/ask` on the demo started
+by `run_demo.ps1 -AppPort 8766 -NoBrowser` (its own Ollama on 11435, warm-up done: LIVE ANSWERS READY
+in 173 s). Each configured question was asked once per mode:
+
+| Question | Mode | Answer (start) | Total tokens | Seconds |
+|---|---|---|---|---|
+| Revenue | Data only | 8,757,851, 2026-07-15 to 2026-10-14 | 8,014 | 36.2 |
+| Revenue | Data + Context | 9.2 million SAR, 1 July to 30 September 2026 | 3,005 | 39.2 |
+| Cash | Data only | 13,773,335, 2025-10-01 to 2026-03-31 | 8,022 | 68.4 |
+| Cash | Data + Context | SAR 7.6M, 1 July to 30 September 2026 | 2,894 | 56.1 |
+| Credit notes | Data only | 684,508, October 2025 to March 2026 | 8,000 | 65.3 |
+| Credit notes | Data + Context | the credit notes in 1 July to 30 September 2026 | 3,054 | 71.3 |
+
+- `/recorded` coverage: 6 of 6, nothing missing or invalid.
+- `tests\replay_check.py --browser edge --app http://127.0.0.1:8766 --stop-ollama-pid 11924`:
+  - the banner offers R;
+  - R cancelled the live run (its log ends "cancelled");
+  - replay took 36.4 s for a 36.24 s recording;
+  - the server was free right after;
+  - with the demo's Ollama stopped, a question failed with `ollama_down` and R still played;
+  - non-local requests: none.
+  - Screens: `audit\step-5-screens\`.
+- Suite: 755 passed.
+- `parent_hashes.ps1 -Mode verify`, run from the main checkout: MATCH, 21 of 21 files. Run from
+  this worktree, the script looks one folder too deep and lists every file as "baseline only".
+- The demo app I started on 8766 is stopped. Tarek's tray Ollama on 11434 was not touched.
