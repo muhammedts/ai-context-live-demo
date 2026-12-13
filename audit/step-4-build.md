@@ -170,4 +170,4 @@ Screenshots, `audit\step-4-screens\` (each in `edge-` and `chrome-` form):
 
 ## Commit
 
-To be filled in after the push.
+Built in commit https://github.com/muhammedts/ai-context-live-demo/commit/cd7783a37b7037b02fdfcef8e792326c6649c7b6 (pushed). This line was added in the next commit.
