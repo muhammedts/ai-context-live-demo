@@ -20,6 +20,7 @@ is semantic instead:
 from __future__ import annotations
 
 import functools
+from decimal import Decimal, InvalidOperation
 import re
 import sys
 from pathlib import Path
@@ -29,17 +30,31 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 Q3 = ("2026-07-01", "2026-09-30")
-# The probe rows. Amounts are distinct powers of two.
+# The probe rows. Each row is there to make one class of mistake give another number (the full
+# list, with a wrong query for each, is tests\test_sql_evidence.py: every one must differ here):
+# - date bounds: 30 June and 1 October out, 1 July and 30 September in (each table);
+# - the wrong date column: credit notes in Q3 on invoices outside it (N1, N5) and outside Q3 on
+#   invoices inside it (N2, N3); receipts in Q3 for an invoice outside it (R7), outside Q3 for one
+#   inside it (R8);
+# - SUM(DISTINCT ...): two in-period documents with the same amount in every table (I2/I3,
+#   N1/N4, R2/R3 and R5/R6);
+# - COUNT, AVG, MIN, MAX instead of SUM: several in-period rows of different amounts;
+# - a status or reason filter (the definitions keep every status and reason): in-period invoices
+#   PD, OP and PT, credit notes RT, QD, PA;
+# - join fan-out: invoice I5 has two credit notes and two receipts in Q3, so joining invoices to
+#   either and summing counts amounts twice; customer C2 for a segment or region filter;
+# - the wrong sign (invoices plus credit notes) and the wrong table.
 PROBE = {
-    "CUST": [("C1", "Probe Co", "SMB", "CEN")],
-    "INV_HDR": [("I1", "C1", "2026-06-30", 1, "PD"), ("I2", "C1", "2026-07-01", 2, "PD"),
-                ("I3", "C1", "2026-09-30", 4, "PD"), ("I4", "C1", "2026-10-01", 8, "PD"),
-                ("I5", "C1", "2026-08-15", 16, "PD")],
-    "CN_HDR": [("N1", "I1", "2026-07-10", 32, "PA"), ("N2", "I3", "2026-10-01", 64, "PA"),
-               ("N3", "I2", "2026-06-30", 128, "PA"), ("N4", "I5", "2026-09-30", 256, "PA"),
-               ("N5", "I4", "2026-07-01", 512, "PA")],
-    "RCPT": [("R1", "I1", "2026-06-30", 1024), ("R2", "I2", "2026-07-01", 2048), ("R3", "I3", "2026-09-30", 4096),
-             ("R4", "I4", "2026-10-01", 8192), ("R5", "I5", "2026-08-01", 16384)],
+    "CUST": [("C1", "Probe Co", "SMB", "CEN"), ("C2", "Probe Gov", "GOV", "WST")],
+    "INV_HDR": [("I1", "C1", "2026-06-30", 1000, "PD"), ("I2", "C1", "2026-07-01", 300, "PD"),
+                ("I3", "C2", "2026-09-30", 300, "OP"), ("I4", "C1", "2026-10-01", 5000, "PD"),
+                ("I5", "C1", "2026-08-15", 700, "PT"), ("I6", "C2", "2026-08-20", 50, "PD")],
+    "CN_HDR": [("N1", "I1", "2026-07-10", 40, "RT"), ("N2", "I3", "2026-10-01", 64, "PA"),
+               ("N3", "I2", "2026-06-30", 128, "DM"), ("N4", "I5", "2026-09-30", 40, "QD"),
+               ("N5", "I4", "2026-07-01", 25, "PA"), ("N6", "I5", "2026-08-01", 9, "RT")],
+    "RCPT": [("R1", "I1", "2026-06-30", 1000), ("R2", "I2", "2026-07-01", 300), ("R3", "I3", "2026-09-30", 300),
+             ("R4", "I4", "2026-10-01", 5000), ("R5", "I5", "2026-08-01", 350), ("R6", "I5", "2026-08-05", 350),
+             ("R7", "I1", "2026-07-15", 20), ("R8", "I6", "2026-10-02", 50)],
 }
 # The metrics, by their definitions in the workbook's ctx_ sheets: each by its own date, Q3 2026.
 _INV = "SELECT COALESCE(SUM(AMT_LC), 0) FROM INV_HDR WHERE DOC_DT BETWEEN DATE '{0}' AND DATE '{1}'"
@@ -69,28 +84,25 @@ def _books():
 
 
 @functools.lru_cache(maxsize=None)
-def expected(metric: str) -> tuple[float, float]:
-    """(value on the real workbook, value on the probe) of a metric, by its definition."""
+def expected(metric: str) -> tuple[Decimal, Decimal]:
+    """(value on the real workbook, value on the probe) of a metric, by its definition: whole riyals."""
     real, probe, _ = _books()
     sql = METRICS[metric].format(*Q3)
-    return float(real.execute(sql).fetchone()[0]), float(probe.execute(sql).fetchone()[0])
+    return Decimal(real.execute(sql).fetchone()[0]), Decimal(probe.execute(sql).fetchone()[0])
 
 
-def _num(v) -> float | None:
+def _num(v) -> Decimal | None:
+    """A result cell as an exact decimal (ints, DuckDB decimals; floats by their shortest repr)."""
     if isinstance(v, bool) or v is None:
         return None
-    if isinstance(v, (int, float)):
-        return float(v)
-    try:
-        import decimal
-        if isinstance(v, decimal.Decimal):
-            return float(v)
-    except ImportError:  # pragma: no cover
-        pass
+    if isinstance(v, (int, Decimal)):
+        return Decimal(v)
+    if isinstance(v, float):
+        return Decimal(repr(v))
     return None
 
 
-def _logged_cells(result: str) -> list[list[float | None]]:
+def _logged_cells(result: str) -> list[list[Decimal | None]]:
     """The data rows of the result text the model was shown (format_result: a heading line, then
     one ' | '-separated line per row, then notes in brackets). The heading is never used."""
     lines = [ln for ln in str(result or "").splitlines()]
@@ -101,7 +113,10 @@ def _logged_cells(result: str) -> list[list[float | None]]:
         row = []
         for cell in ln.split(" | "):
             c = cell.strip().replace(",", "")
-            row.append(float(c) if re.fullmatch(r"-?\d+(?:\.\d+)?", c) else None)
+            try:
+                row.append(Decimal(c) if re.fullmatch(r"-?\d+(?:\.\d+)?", c) else None)
+            except InvalidOperation:
+                row.append(None)
         out.append(row)
     return out
 

@@ -99,6 +99,81 @@ MONEY_STATED = re.compile(r"\b(?:total|amount|sum|balance|figure|value|revenue|s
                           r"transactions|credit)|[-/]\d)")
 
 
+# Amounts written in words ("nine million Saudi riyals", "half a million", "two point five million").
+_ONES = {"zero": 0, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9,
+         "ten": 10, "eleven": 11, "twelve": 12, "thirteen": 13, "fourteen": 14, "fifteen": 15, "sixteen": 16,
+         "seventeen": 17, "eighteen": 18, "nineteen": 19}
+_TENS = {"twenty": 20, "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60, "seventy": 70, "eighty": 80, "ninety": 90}
+_SCALES = {"hundred": 100, "thousand": 1_000, "million": 1_000_000, "billion": 1_000_000_000}
+_FRACTIONS = {"half": 0.5, "quarter": 0.25, "a": 1}
+_NUMWORD = r"(?:" + "|".join(sorted([*_ONES, *_TENS, *_SCALES, "half", "quarter", "dozen"], key=len, reverse=True)) + r")"
+_ONE = "(?:" + "|".join(sorted(_ONES, key=len, reverse=True)) + ")"
+WORD_AMOUNT = re.compile(
+    r"\b(?:a\s+|an\s+)?" + _ONE + r"\s+point(?:\s+" + _ONE + r")+\s+(?:thousand|million|billion)\b"   # two point five million
+    r"|\b(?:a\s+|an\s+)?" + _NUMWORD + r"(?:(?:\s+|-|\s+and\s+|\s+a\s+)" + _NUMWORD + r")*\b")
+CURRENCY_WORDS = re.compile(r"\b(?:sar|sr|riyals?|rials?|saudi|dollars?|usd|euros?|currency)\b|\u20c1|\ufdfc")
+
+
+def words_to_number(phrase: str) -> float | None:
+    """The value of a number written in English words, or None when it cannot be read."""
+    toks = [w for w in re.split(r"[\s-]+", phrase.strip()) if w and w != "and"]
+    if not toks:
+        return None
+    if toks[0] in ("a", "an"):
+        toks = toks[1:] if len(toks) > 1 and toks[1] in _SCALES or (len(toks) > 1 and toks[1] in ("half", "quarter")) else toks
+        if toks and toks[0] in ("a", "an"):
+            toks[0] = "one"
+    total, current, i = 0.0, 0.0, 0
+    while i < len(toks):
+        w = toks[i]
+        if w in _ONES:
+            current += _ONES[w]
+        elif w in _TENS:
+            current += _TENS[w]
+        elif w == "point":                 # two point five (million)
+            digits = []
+            i += 1
+            while i < len(toks) and toks[i] in _ONES and _ONES[toks[i]] < 10:
+                digits.append(str(_ONES[toks[i]]))
+                i += 1
+            if not digits:
+                return None
+            current = float(f"{int(current)}.{''.join(digits)}")
+            continue
+        elif w in ("half", "quarter"):     # half a million, a quarter million
+            current = (current or 1) * _FRACTIONS[w]
+            if i + 1 < len(toks) and toks[i + 1] in ("a", "an"):
+                i += 1
+        elif w == "dozen":
+            current = (current or 1) * 12
+        elif w == "hundred":
+            current = (current or 1) * 100
+        elif w in _SCALES:
+            total += (current or 1) * _SCALES[w]
+            current = 0
+        else:
+            return None
+        i += 1
+    v = total + current
+    return int(v) if v == int(v) else round(v, 2)
+
+
+def word_money(t: str) -> list[tuple[float, int, int]]:
+    """Amounts in words that are money: next to a currency word, or with a scale (thousand,
+    million, billion, hundred). Fails closed: a number-word phrase next to a currency word that
+    cannot be read is returned with the value -1 (an unreadable competing amount)."""
+    out = []
+    for m in WORD_AMOUNT.finditer(t):
+        phrase = m.group(0)
+        near = CURRENCY_WORDS.search(t[max(0, m.start() - 12):m.end() + 22])
+        scaled = re.search(r"\b(?:hundred|thousand|million|billion)\b", phrase)
+        if not (near or scaled):
+            continue
+        v = words_to_number(phrase)
+        out.append((v if v is not None else -1, m.start(), m.end()))
+    return out
+
+
 def money(t: str) -> list[tuple[float, int, int]]:
     """Every money figure: unmarked amounts of 100,000 or more, amounts with a unit (50k, 0.8M), and
     every amount marked as money (SAR/riyals next to it) or stated as a money result, at any size.
@@ -113,6 +188,10 @@ def money(t: str) -> list[tuple[float, int, int]]:
                 continue           # the same figure, already read with its unit (SAR 9.2 million)
             v = float(m.group(gi).replace(",", ""))
             out.append((int(v) if v == int(v) else round(v, 2), s, e))
+            spans.append((s, e))
+    for v, s, e in word_money(t):
+        if not any(a <= s < b or s <= a < e for a, b in spans):
+            out.append((v, s, e))
             spans.append((s, e))
     return sorted(out, key=lambda a: a[1])
 
@@ -145,6 +224,39 @@ def role_of(t: str, s: int, e: int, roles: dict) -> object | None:
     return best
 
 
+def retracted(t: str) -> list[str]:
+    """A sentence anywhere that qualifies a figure as a comparison, a reference or not the actual
+    result ("The figure above is for comparison only.") takes the answer back."""
+    m = DEMOTED.search(t) or RETRACT.search(t)
+    return [f"figure: the answer qualifies a figure as not the actual result (\"{m.group(0)}\")"] if m else []
+
+
+RETRACT = re.compile(r"\b(?:figure|number|amount|total|value)s?\s+(?:above|given|shown|stated)\s+(?:is|are|was|were)\s+"
+                     r"(?:only\s+|just\s+)?(?:for|a|an)\s+(?:comparison|reference|illustration|example)"
+                     r"|\b(?:the\s+)?(?:actual|real|true)\s+(?:total|figure|amount|revenue|result|reduction|cash)\s+(?:was|is|were)\b")
+
+
+def subject_role(t: str, s: int, e: int, roles: dict) -> object | None:
+    """The role a figure is given as the subject of its sentence: a role word right after it, else
+    the FIRST role word of its sentence before it ("Invoices totaled SAR 9.2M as revenue fell" ->
+    invoices; "Revenue for invoices dated ... was SAR 9.2M" -> revenue)."""
+    after = t[e:e + 40]
+    m = re.match(r"\s*(?:sar\s*)?(?:\(\s*|of\s+(?:the\s+)?|in\s+|from\s+|worth of\s+)", after)
+    for key, rx in roles.items():
+        if m and rx.match(after, m.end()):
+            return key
+    start = 0
+    for b in _BOUNDARY.finditer(t):
+        if b.end() <= s:
+            start = b.end()
+    best, where = None, len(t)
+    for key, rx in roles.items():
+        f = rx.search(t, start, s)
+        if f and f.start() < where:
+            best, where = key, f.start()
+    return best
+
+
 def demoted(t: str, s: int, e: int) -> bool:
     """The figure at s:e is called a comparison/reference, or "not the actual" figure, in its sentence."""
     sent = _sentence_at(t, s)
@@ -153,6 +265,8 @@ def demoted(t: str, s: int, e: int) -> bool:
 
 COMPARISON = re.compile(r"\b(?:threshold|above|below|exceed\w*|compared|versus|vs|more than|less than|higher than|"
                         r"lower than|benchmark|against)\b")
+REVENUE_ROLES = {"revenue": re.compile(r"\b(?:revenue|net|sales)\b"), "invoices": re.compile(r"\b(?:invoic\w*|gross)\b"),
+                 "credit notes": re.compile(r"\bcredit[\s-]*notes?\b")}
 RESULT_WORDS = re.compile(r"\b(?:revenue|sales|net|total)\b")
 OPERAND_TERM = {10_000_000: re.compile(r"\binvoic"), 800_000: re.compile(r"\bcredit[\s-]*notes?\b")}
 STATED_AS_REVENUE = re.compile(r"\b(?:revenue|sales)\b[^.;\n]{0,30}?\b(?:was|is|were|of|totall?ed|came to|amounted to|"
@@ -191,8 +305,16 @@ def check_figure(t: str) -> list[str]:
     others = values - {ANSWER_VALUE} - (OPERANDS if OPERANDS <= values else set())
     if others:
         reasons.append("figure: competing figure(s) " + ", ".join(f"{v:,}" for v in sorted(others)))
+    reasons += retracted(t)
+    calc_spans = [m.span() for m in CALC_NUMBERS.finditer(t)]
+    for v, s, e in hits:   # each statement of 9.2M names revenue, never invoices or credit notes
+        if any(a <= s and e <= b + 12 for a, b in calc_spans) or re.search(r"[=]\s*(?:sar\s*)?$", t[max(0, s - 6):s]):
+            continue
+        role = subject_role(t, s, e, REVENUE_ROLES)
+        if role in ("invoices", "credit notes"):
+            reasons.append(f"figure: 9.2M is stated as {role}, not as the revenue")
+            break
     if OPERANDS <= values:
-        calc_spans = [m.span() for m in CALC_NUMBERS.finditer(t)]
         for v, s, e in found:
             if v not in OPERANDS:
                 continue
@@ -435,6 +557,7 @@ def check_result(t: str, value: int, label: str, result_words: re.Pattern, roles
     if not any((result_words.search(_sentence_at(t, s)) or (v, s, e) == first) and not demoted(t, s, e)
                for v, s, e in hits):
         f.append(f"figure: {label} is not stated as the answer (called a comparison/reference, or not in a sentence about the result)")
+    f += retracted(t)
     others = sorted({v for v, _, _ in found if v != value and v not in roles})
     if others:
         f.append("figure: competing figure(s) " + ", ".join(f"{v:,}" for v in others))
