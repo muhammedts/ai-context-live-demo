@@ -1,0 +1,14 @@
+# Live demo configuration. Both tabs read the same values.
+model: qwen3.5:4b          # Ollama tag. Step 0: qwen3.5:9b measured 3.6 tok/s (< 8), so the decision rule switched to the 4B
+ollama_host: http://127.0.0.1:11434
+step_limit: 6              # max model calls per question
+demo_date: 2026-10-15      # "last quarter" = July to September 2026
+port: 8765                 # the app binds to 127.0.0.1 only
+stage_cutoff_seconds: 60   # Tarek's decision 12 Dec 2026: warm answer must finish within 60 s, else press R (replay)
+
+options:                   # sent to Ollama /api/chat as "options"
+  temperature: 0
+  seed: 42
+  num_predict: 400         # output tokens per step
+keep_alive: 2h
+think: false               # Qwen3.5 thinking mode off: keeps answers fast and token counts comparable

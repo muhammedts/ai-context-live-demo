@@ -1,0 +1,282 @@
+"""Loads the demo workbook into DuckDB and builds the two prompt texts.
+
+Rule (PLAN.md, "Excel workbook"): a sheet whose name starts with ``ctx_`` (any
+letter case) is context; every other sheet is data. Nothing here names a
+particular sheet or column, so any workbook that follows the rule works without
+a code change.
+
+Cells are read exactly as Excel stores them (openpyxl, cached formula values):
+text stays text ("0007" stays "0007", "NA" stays "NA", a stored empty string
+stays ''), numbers stay numbers, dates stay dates. Only a truly blank cell
+becomes NULL. Nothing is guessed.
+
+Data sheets:
+- The physical row 1 is the header. Every non-blank header cell becomes a
+  column, even when the column has no values (type VARCHAR). Header text is
+  used as written.
+- A sheet with a header and no rows becomes an empty table with its columns.
+- A sheet with no cells at all is skipped and listed in ``skipped_sheets``.
+- Errors (ValueError naming the sheet, and the cell or column) instead of a
+  guess: row 1 blank while the sheet holds data; a blank header above values;
+  two headers that are the same SQL name (SQL names ignore letter case); a
+  formula cell with no saved result (open the workbook in Excel and save it).
+- Fully blank rows below the header are ignored.
+
+Column type, from the stored cell values (blank cells ignored):
+  all booleans -> BOOLEAN; all whole numbers -> BIGINT; numbers -> DOUBLE;
+  all dates at midnight -> DATE; dates with a time -> TIMESTAMP;
+  no values -> VARCHAR; anything else (text, or a mix) -> VARCHAR, where
+  non-text cells are written the way they render in the schema text.
+
+Outputs:
+- ``schema_text`` (both tabs): table names, column names, column types and the
+  first three rows of each table, exactly as stored. No descriptions. Sample
+  text values are quoted SQL-style ('PD'), blank cells are NULL.
+- ``context_text`` (Tab 2 only): every ctx_ sheet, printed as a table.
+
+Usage:
+    from app.workbook import load_workbook
+    wb = load_workbook("data/demo_data.xlsx")
+    wb.con.sql("SELECT COUNT(*) FROM <table>")
+"""
+from __future__ import annotations
+
+import datetime as dt
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import duckdb
+import openpyxl
+import pandas as pd
+
+CTX_PREFIX = "ctx_"
+SAMPLE_ROWS = 3
+
+# The only words schema_text adds itself, besides identifiers, type names and
+# cell values. They are fixed layout labels, identical in both tabs.
+SCHEMA_TEMPLATE_WORDS = ("TABLE", "COLUMNS", "SAMPLE", "ROWS")
+
+DEFAULT_WORKBOOK = Path(__file__).resolve().parents[1] / "data" / "demo_data.xlsx"
+
+
+@dataclass
+class LoadedWorkbook:
+    path: Path
+    con: duckdb.DuckDBPyConnection
+    tables: list[str]
+    context_sheets: list[str]
+    schema_text: str
+    context_text: str
+    columns: dict[str, list[tuple[str, str]]] = field(default_factory=dict)  # table -> [(column, type)]
+    skipped_sheets: list[str] = field(default_factory=list)  # sheets with no cells at all
+
+
+def is_context_sheet(name: str) -> bool:
+    return name.lower().startswith(CTX_PREFIX)
+
+
+def quote_ident(name: str) -> str:
+    return '"' + name.replace('"', '""') + '"'
+
+
+def render(v) -> str:
+    """How a stored cell value is written in the prompt texts."""
+    if v is None:
+        return ""
+    if isinstance(v, bool):
+        return "TRUE" if v else "FALSE"
+    if isinstance(v, dt.datetime):
+        return v.date().isoformat() if v.time() == dt.time() else v.isoformat(sep=" ")
+    if isinstance(v, (dt.date, dt.time)):
+        return v.isoformat()
+    if isinstance(v, float) and v.is_integer():
+        return str(int(v))
+    return str(v)
+
+
+def column_type(values: list) -> str:
+    vals = [v for v in values if v is not None]
+    if not vals:
+        return "VARCHAR"
+    if all(isinstance(v, bool) for v in vals):
+        return "BOOLEAN"
+    if all(isinstance(v, int) and not isinstance(v, bool) for v in vals):
+        return "BIGINT"
+    if all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in vals):
+        return "DOUBLE"
+    if all(isinstance(v, dt.datetime) for v in vals):
+        return "DATE" if all(v.time() == dt.time() for v in vals) else "TIMESTAMP"
+    if all(isinstance(v, dt.date) and not isinstance(v, dt.datetime) for v in vals):
+        return "DATE"
+    return "VARCHAR"
+
+
+def convert(v, duck_type: str):
+    if v is None:
+        return None
+    if duck_type == "VARCHAR":
+        return v if isinstance(v, str) else render(v)
+    if duck_type == "DATE" and isinstance(v, dt.datetime):
+        return v.date()
+    if duck_type == "DOUBLE":
+        return float(v)
+    return v
+
+
+def sql_literal(v) -> str:
+    """How a value is written in the schema text's sample rows.
+
+    Text is quoted the way SQL writes it ('0007', 'NA', '' for empty text, inner
+    quotes doubled), so leading and trailing spaces stay visible and text can
+    never be confused with a number or with NULL. A blank cell is NULL.
+    Numbers, dates and booleans are written bare.
+    """
+    if v is None:
+        return "NULL"
+    if isinstance(v, str):
+        return "'" + v.replace("'", "''") + "'"
+    return render(v)
+
+
+def read_sheet(ws, ws_formulas) -> tuple[list[str], list[list]] | None:
+    """Header and rows of one worksheet as stored. None when the sheet has no cells.
+
+    ``ws`` holds cached values (data_only=True); ``ws_formulas`` is the same sheet
+    with formulas, used only to tell a blank cell from a formula with no saved result.
+    """
+    title = ws.title
+    rows = []
+    for r_idx, row in enumerate(ws.iter_rows(min_row=1, max_row=ws.max_row, max_col=ws.max_column,
+                                             values_only=True), start=1):
+        row = list(row)
+        for c_idx, v in enumerate(row, start=1):
+            if v is None and ws_formulas.cell(row=r_idx, column=c_idx).data_type == "f":
+                ref = ws_formulas.cell(row=r_idx, column=c_idx).coordinate
+                raise ValueError(f"sheet {title!r} cell {ref}: formula has no saved result; "
+                                 "open the workbook in Excel and save it, then load it again")
+        rows.append(row)
+
+    def blank(r):
+        return all(v is None for v in r)
+
+    if all(blank(r) for r in rows):
+        return None
+    header_cells, body = rows[0], [r for r in rows[1:] if not blank(r)]
+    if all(h is None or render(h).strip() == "" for h in header_cells):
+        raise ValueError(f"sheet {title!r}: row 1 is empty but the sheet holds data; "
+                         "the column headers must be in row 1")
+    header, keep, seen = [], [], {}
+    for i, h in enumerate(header_cells):
+        name = "" if h is None else render(h)
+        if not name.strip():
+            if any(r[i] is not None for r in body):
+                raise ValueError(f"sheet {title!r}: column {i + 1} has values but no header in row 1")
+            continue  # an unused, unnamed column
+        key = name.lower()  # SQL identifiers ignore letter case
+        if key in seen:
+            j, other = seen[key]
+            raise ValueError(f"sheet {title!r}: headers {other!r} (column {j + 1}) and {name!r} "
+                             f"(column {i + 1}) are the same SQL column name")
+        seen[key] = (i, name)
+        header.append(name)
+        keep.append(i)
+    return header, [[r[i] for i in keep] for r in body]
+
+
+def _pipe_table(header: list[str], rows: list[list], cell=render) -> list[str]:
+    return [" | ".join(header)] + [" | ".join(cell(v) for v in r) for r in rows]
+
+
+def _join_blocks(lines: list[str]) -> str:
+    """Join lines; drop only the final block separator (never strip cell text)."""
+    while lines and lines[-1] == "":
+        lines = lines[:-1]
+    return "\n".join(lines) + "\n" if lines else ""
+
+
+def load_workbook(path: str | Path = DEFAULT_WORKBOOK, lock: bool = True) -> LoadedWorkbook:
+    """Load the workbook into a fresh in-memory DuckDB.
+
+    With lock=True (default) DuckDB is locked down after loading: no external
+    file or network access, no extension install/autoload, configuration locked.
+    Step 2 adds the rest of the SQL boundary (statement checks, worker process,
+    timeouts, row limits).
+    """
+    path = Path(path)
+    book = openpyxl.load_workbook(path, data_only=True)       # cached values
+    book_formulas = openpyxl.load_workbook(path, data_only=False)  # formulas, for the check only
+    con = duckdb.connect(":memory:")
+    tables, context_sheets, skipped, columns = [], [], [], {}
+    schema_lines, context_lines = [], []
+
+    try:
+        for ws in book.worksheets:  # workbook order
+            name = ws.title
+            sheet = read_sheet(ws, book_formulas[name])
+            if is_context_sheet(name):
+                context_sheets.append(name)
+                context_lines.append(f"### {name}")
+                if sheet:
+                    context_lines += _pipe_table(*sheet)
+                context_lines.append("")
+                continue
+            if sheet is None:
+                skipped.append(name)
+                continue
+            header, body = sheet
+            types = [column_type([r[i] for r in body]) for i in range(len(header))]
+            ddl = ", ".join(f"{quote_ident(h)} {t}" for h, t in zip(header, types))
+            con.execute(f"CREATE TABLE {quote_ident(name)} ({ddl})")
+            if body:
+                # Values are already converted to their final Python types; an all-object
+                # frame passes them through unchanged (no pandas type or NA inference),
+                # and DuckDB casts them into the declared column types.
+                frame = pd.DataFrame(
+                    {f"c{i}": pd.Series([convert(r[i], t) for r in body], dtype=object)
+                     for i, t in enumerate(types)})
+                con.register("_rows", frame)
+                con.execute(f"INSERT INTO {quote_ident(name)} SELECT * FROM _rows")
+                con.unregister("_rows")
+            tables.append(name)
+            columns[name] = list(zip(header, types))
+
+            sample = con.execute(f"SELECT * FROM {quote_ident(name)} LIMIT {SAMPLE_ROWS}").fetchall()
+            schema_lines.append(f"TABLE {name}")
+            schema_lines.append("COLUMNS: " + ", ".join(f"{h} {t}" for h, t in zip(header, types)))
+            schema_lines.append("SAMPLE ROWS:")
+            schema_lines += _pipe_table(header, [list(r) for r in sample], cell=sql_literal)
+            schema_lines.append("")
+    finally:
+        book.close()
+        book_formulas.close()
+
+    if lock:
+        con.execute("SET enable_external_access = false")
+        con.execute("SET autoinstall_known_extensions = false")
+        con.execute("SET autoload_known_extensions = false")
+        con.execute("SET lock_configuration = true")
+
+    return LoadedWorkbook(
+        path=path,
+        con=con,
+        tables=tables,
+        context_sheets=context_sheets,
+        schema_text=_join_blocks(schema_lines),
+        context_text=_join_blocks(context_lines),
+        columns=columns,
+        skipped_sheets=skipped,
+    )
+
+
+if __name__ == "__main__":
+    import sys
+
+    wb = load_workbook(sys.argv[1] if len(sys.argv) > 1 else DEFAULT_WORKBOOK)
+    print("=== tables:", wb.tables)
+    print("=== context sheets:", wb.context_sheets)
+    if wb.skipped_sheets:
+        print("=== skipped (no cells):", wb.skipped_sheets)
+    print("=== schema_text ===")
+    print(wb.schema_text)
+    print("=== context_text ===")
+    print(wb.context_text)

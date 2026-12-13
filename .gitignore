@@ -1,0 +1,18 @@
+.venv/
+__pycache__/
+*.pyc
+.env
+.pytest_cache/
+
+# Portable Python and downloads (rebuildable, see audit/step-0-build.md)
+tools/
+
+# Model files must never enter Git (Ollama keeps them in %USERPROFILE%\.ollama\models)
+models/
+*.gguf
+*.safetensors
+*.bin
+
+# Office lock files and logs
+~$*
+*.log
