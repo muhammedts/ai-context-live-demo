@@ -4,6 +4,7 @@
  * local server on 127.0.0.1:
  *   GET  /health    model name and status (header dot, footer)
  *   GET  /workbook  every sheet, for the Data view
+ *   GET  /recorded, /recorded/{id}  saved real runs for R (step 5)
  *   POST /ask       server-sent events: start, text, tokens, query_started, step, done | error
  *
  * 1. DEMO      settings and fixed texts only. No sample answers, no sample numbers.
@@ -13,7 +14,9 @@
  *
  * Every number on the page comes from the server's events, except the seconds, which are the
  * page's own stopwatch from the click to the final event. R replays only real saved runs of the
- * same question in the same mode; there are none until step 5, so R says so.
+ * same question in the same mode, recorded by the server in replay\ (GET /recorded): the newest
+ * one made with the current model, config, workbook and prompt, played at its recorded speed.
+ * With none, R says "No recorded run for this question".
  */
 (function () {
   'use strict';
@@ -46,10 +49,11 @@
       bad_request: 'The question was not accepted: it is empty or longer than 500 characters.',
       network: 'The local app is not reachable. Is it still running?',
       stream_ended: 'The connection to the local app ended before an answer arrived.',
+      recorded_unavailable: 'The recorded run could not be played: it is missing or was changed after it was saved.',
       fallback: 'Something went wrong on this laptop. Please retry.'
     },
     workbook: { file: '', sheets: [] },    // filled from GET /workbook
-    recorded: []                           // real saved runs R may replay: [{ mode, question, events }] (step 5)
+    recorded: []                           // real saved runs R may replay, from GET /recorded (step 5)
   };
   /* ======================================================================
    * 2. PLAYER. Replays events on timers. clock "real": the page's own
@@ -101,8 +105,9 @@
     var m = DEMO.modes.filter(function (x) { return x.id === id; })[0];
     return m ? m.label : id;
   }
-  function recordedPill() {
+  function recordedPill(savedAt) {
     var p = el('span', 'recorded');
+    if (savedAt) p.title = 'Recorded on this laptop at ' + savedAt;
     p.appendChild(icon('recorded'));
     p.appendChild(document.createTextNode('Recorded run'));
     return p;
@@ -171,9 +176,9 @@
   }
 
   /* ---- assistant message ---- */
-  function createRun(question, mode, recorded) {
+  function createRun(question, mode, recorded, savedAt) {
     var m = {
-      kind: 'run', question: question, mode: mode, recorded: !!recorded,
+      kind: 'run', question: question, mode: mode, recorded: !!recorded, savedAt: savedAt || null,
       status: 'running', steps: [], textByStep: {}, answer: '', tokens: null, modelSteps: 0, seconds: 0,
       toolOpen: true, source: null, timer: null
     };
@@ -183,7 +188,7 @@
     var tag = el('span', 'tag', modeLabel(mode));
     tag.dataset.mode = mode;
     tags.appendChild(tag);
-    if (m.recorded) tags.appendChild(recordedPill());
+    if (m.recorded) tags.appendChild(recordedPill(m.savedAt));
     art.appendChild(tags);
 
     var tool = el('div', 'tool');
@@ -424,7 +429,7 @@
       sw.setAttribute('aria-hidden', 'true');
       head.appendChild(sw);
       head.appendChild(el('h3', '', mode.label));
-      if (r && r.recorded) head.appendChild(recordedPill());
+      if (r && r.recorded) head.appendChild(recordedPill(r.savedAt));
       card.appendChild(head);
       if (!r) {
         card.appendChild(el('div', 'card__empty', 'No run yet in this mode'));
@@ -577,10 +582,11 @@
     m.toolOpen = false;
     endRun(m);
     if (ui.status.dataset.state !== 'ready') refreshHealth();   // an answer arrived: ask the server again
-    state.last[m.mode] = { question: m.question, answer: m.answer, total: ev.total || 0, steps: ev.steps || 0, seconds: m.seconds, recorded: m.recorded };
+    state.last[m.mode] = { question: m.question, answer: m.answer, total: ev.total || 0, steps: ev.steps || 0, seconds: m.seconds, recorded: m.recorded, savedAt: m.savedAt };
     renderRun(m);
     if (!ui.compare.hidden) renderCompare();
     announce('Answer ready');
+    if (!m.recorded) loadRecorded();                     // the server just saved this run
   }
 
   function markStopped(m) {
@@ -709,14 +715,36 @@
       return r.mode === target.mode && sameQuestion(r.question, target.question);
     })[0];
     if (!rec) { toast('No recorded run for this question'); return; }
+    // Ending the live run aborts its request; the server then cancels the model (step 5).
     if (target.kind === 'run') { endRun(target); target.status = 'replaced'; }
     removeMessage(target);
     state.pinned = true;
-    var m = createRun(rec.question, rec.mode, true);
+    var m = createRun(rec.question, rec.mode, true, rec.saved_at);
     state.running = m;
     setComposer();
-    m.source = startRecorded(m, rec.events);
-    startTimer(m);
+    var cancelled = false;
+    m.source = { cancel: function () { cancelled = true; }, seconds: function () { return 0; } };
+    fetch('/recorded/' + encodeURIComponent(rec.id)).then(function (r) {
+      return r.json().then(function (body) {
+        if (!r.ok) throw new Error(body && body.error || ('HTTP ' + r.status));
+        return body;
+      });
+    }).then(function (record) {
+      if (cancelled || m.status !== 'running') return;
+      m.source = startRecorded(m, record.events);
+      startTimer(m);
+    }).catch(function (err) {
+      if (cancelled || m.status !== 'running') return;
+      handleEvent(m, { type: 'error', code: 'recorded_unavailable', message: String(err && err.message || err) });
+    });
+  }
+
+  // The saved runs R may replay: real runs the server recorded with this model, config,
+  // workbook and prompt (GET /recorded marks them "current"), newest first.
+  function loadRecorded() {
+    return fetch('/recorded').then(function (r) { return r.json(); }).then(function (body) {
+      DEMO.recorded = (body.runs || []).filter(function (x) { return x.ok && x.current; });
+    }).catch(function () { DEMO.recorded = []; });
   }
 
   function autoGrow() {
@@ -791,6 +819,7 @@
     refreshHealth();
     setInterval(refreshHealth, 30000);
     loadWorkbook();
+    loadRecorded();
 
     DEMO.questions.forEach(function (q) {
       var chip = el('button', 'chip', q);
@@ -831,7 +860,7 @@
   window.AssistantUI = {
     DEMO: DEMO,
     state: state,
-    setRecorded: function (list) { DEMO.recorded = list || []; },   // [{ mode, question, events }] from real saved runs only
+    loadRecorded: loadRecorded,
     playRecorded: playRecorded
   };
 

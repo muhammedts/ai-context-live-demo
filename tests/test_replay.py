@@ -1,0 +1,137 @@
+"""Step 5: every run that reaches an answer is saved by the server, sealed with SHA-256, and can
+be replayed without Ollama."""
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "tests"))
+
+import app.server as server  # noqa: E402
+from app import replay  # noqa: E402
+from fake_ollama import Scripted, text_reply, tool_reply  # noqa: E402
+from test_server import parse_sse  # noqa: E402
+
+SQL = "SELECT SUM(AMT_LC) FROM INV_HDR WHERE DOC_DT >= DATE '2026-07-01' AND DOC_DT < DATE '2026-10-01'"
+Q = "What was our revenue last quarter?"
+
+
+@pytest.fixture()
+def client(tmp_path, monkeypatch):
+    logs = tmp_path / "runs"
+    monkeypatch.setattr(server.STATE, "replay_dir", tmp_path / "replay")
+    server.STATE.demo_factory = lambda: server.Demo(log_dir=logs)
+    with TestClient(server.app) as c:
+        yield c
+    server.STATE.demo_factory = None
+
+
+def use(fake):
+    server.STATE.demo.client_factory = fake.factory()
+
+
+def ask(client, mode="context", question=Q):
+    r = client.post("/ask", json={"question": question, "mode": mode})
+    return parse_sse(r.text)
+
+
+def saved_files():
+    d = Path(server.STATE.replay_dir)
+    return sorted(d.glob("*.json")) if d.exists() else []
+
+
+def test_a_run_with_an_answer_is_saved_exactly_as_streamed(client):
+    use(Scripted([tool_reply(SQL, prompt=900, output=30), text_reply("SAR 10.0M in invoices", prompt=200, output=9)]))
+    streamed = ask(client)
+    (path,) = saved_files()
+    rec = json.loads(path.read_text(encoding="utf-8"))
+    assert [e["ev"] for e in rec["events"]] == streamed            # the same events, nothing added or changed
+    ats = [e["at"] for e in rec["events"]]
+    assert ats == sorted(ats) and ats[0] >= 0                       # real timing, in order
+    assert rec["question"] == Q and rec["mode"] == "context" and rec["model"] == server.STATE.demo.cfg["model"]
+    assert rec["summary"]["answer"] == "SAR 10.0M in invoices" and rec["summary"]["total"] == 1139
+    assert rec["config_sha256"] == replay.config_sha256(server.STATE.demo.cfg)
+    assert rec["workbook_sha256"] == replay.sha256_file(server.STATE.demo.workbook_path)
+    assert rec["prompt_sha256"] == server.STATE.demo.prompt_sha256("context")
+    assert rec["run_log"] and rec["run_log_sha256"] == replay.sha256_file(
+        Path(streamed[-1]["log"]))                                  # ties the record to the raw Ollama log
+    assert rec["seal_sha256"] == replay.seal(rec)
+
+
+@pytest.mark.parametrize("script", [
+    [httpx.ConnectError("refused")],                                # Ollama down
+    [text_reply("", prompt=100, output=0)],                          # an empty answer
+])
+def test_runs_without_an_answer_are_not_saved(client, script):
+    use(Scripted(script))
+    ask(client)
+    assert saved_files() == []
+
+
+def test_index_lists_current_runs_newest_first_and_load_verifies(client):
+    for mode in ("lost", "context"):
+        use(Scripted([text_reply(f"answer for {mode}")]))
+        ask(client, mode)
+    runs = client.get("/recorded").json()["runs"]
+    assert [r["mode"] for r in runs] == ["context", "lost"]
+    assert all(r["ok"] and r["current"] and r["question"] == Q for r in runs)
+    rec = client.get(f"/recorded/{runs[0]['id']}").json()
+    assert rec["events"][-1]["ev"]["type"] == "done" and rec["summary"]["answer"] == "answer for context"
+
+
+def test_a_changed_record_is_refused(client):
+    use(Scripted([text_reply("SAR 9.2M")]))
+    ask(client)
+    (path,) = saved_files()
+    rec = json.loads(path.read_text(encoding="utf-8"))
+    rec["events"][-1]["ev"]["answer"] = "SAR 1.0M"                 # someone edits the answer
+    path.write_text(json.dumps(rec), encoding="utf-8")
+    r = client.get(f"/recorded/{path.name}")
+    assert r.status_code == 409 and "seal does not match" in r.json()["error"]
+    (item,) = client.get("/recorded").json()["runs"]
+    assert item["ok"] is False and "seal" in item["reason"]
+
+
+def test_runs_from_another_setup_are_not_current(client, monkeypatch):
+    use(Scripted([text_reply("an answer")]))
+    ask(client, "lost")
+    monkeypatch.setitem(server.STATE.demo.cfg, "options", {**server.STATE.demo.cfg["options"], "seed": 7})
+    (item,) = client.get("/recorded").json()["runs"]
+    assert item["ok"] is True and item["current"] is False
+
+
+def test_replay_needs_no_ollama(client):
+    use(Scripted([text_reply("an answer")]))
+    ask(client)
+
+    def down(request):
+        raise httpx.ConnectError("Ollama is stopped")
+    server.STATE.demo.client_factory = lambda: httpx.Client(transport=httpx.MockTransport(down),
+                                                            base_url="http://127.0.0.1:11434")
+    assert client.get("/health").status_code == 503                # Ollama really is unreachable
+    (item,) = client.get("/recorded").json()["runs"]
+    rec = client.get(f"/recorded/{item['id']}")
+    assert rec.status_code == 200 and rec.json()["summary"]["answer"] == "an answer"
+    page = client.get("/")
+    assert page.status_code == 200                                  # the page itself is served too
+
+
+@pytest.mark.parametrize("name", ["..%2F..%2Fconfig.yaml", "x.json", "20261213-120000-000-both.json", "20261213-120000-lost.json"])
+def test_only_record_names_can_be_read(client, name):
+    assert client.get(f"/recorded/{name}").status_code in (404, 409)
+
+
+def test_missing_record_is_404(client):
+    assert client.get("/recorded/20261213-120000-000-lost.json").status_code == 404
+
+
+def test_cli_overrides_must_stay_on_loopback():
+    with pytest.raises(ValueError):
+        server.require_loopback("http://192.168.1.5:11434")

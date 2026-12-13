@@ -25,6 +25,12 @@ POST /ask      {"question": "...", "mode": "lost" | "context"} -> server-sent ev
                If the client disconnects, the Ollama stream is closed at once.
 GET  /workbook every sheet of the workbook (data and context) for the workbook view
 GET  /health   Ollama reachable, model pulled, model loaded
+GET  /recorded every saved run (step 5), newest first, with "current" when it was made with
+               this model, config, workbook and prompt
+GET  /recorded/{id}  one saved run with its timed events, only if its SHA-256 seal matches
+
+Every run that ends with an answer is saved to replay\\ by the server (app.replay). Replays need
+no Ollama: the page plays the saved events at their recorded speed.
 
 Every call to Ollama uses an httpx client with trust_env=False and a loopback
 address only (step 0 rule).
@@ -51,6 +57,7 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from app import replay
 from app.prompts import RUN_SQL_TOOL, system_prompt
 from app.sqltool import SqlWorker
 from app.workbook import DEFAULT_WORKBOOK, is_context_sheet, load_workbook, render
@@ -189,6 +196,10 @@ class Demo:
         if log_dir == "default":
             log_dir = ROOT / self.cfg.get("run_log_dir", "runs")
         self.log_dir = Path(log_dir) if log_dir else None
+        self.workbook_sha256 = replay.sha256_file(self.workbook_path)
+
+    def prompt_sha256(self, mode: str) -> str:
+        return replay.sha256_bytes(self.system_prompt(mode).encode("utf-8"))
 
     def start(self) -> "Demo":
         self.worker.start()
@@ -385,6 +396,8 @@ class AppState:
     demo: Demo | None = None
     busy = threading.Lock()
     demo_factory = None  # tests replace this
+    cfg_overrides: dict = {}  # from the command line (port, Ollama address) for run_demo and tests
+    replay_dir: Path = ROOT / "replay"
 
 
 STATE = AppState()
@@ -392,7 +405,7 @@ STATE = AppState()
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    factory = STATE.demo_factory or (lambda: Demo())
+    factory = STATE.demo_factory or (lambda: Demo(cfg={**load_config(), **STATE.cfg_overrides}))
     STATE.demo = await asyncio.to_thread(lambda: factory().start())
     try:
         yield
@@ -415,9 +428,16 @@ async def ask(req: AskRequest, request: Request):
     demo, cancel, events = STATE.demo, CancelToken(), queue.Queue()
 
     def work() -> None:
+        t0 = time.perf_counter()
+        timed: list[tuple[float, dict]] = []
         try:
             for ev in demo.ask(req.question.strip(), req.mode, cancel):
+                timed.append((time.perf_counter() - t0, ev))
                 events.put(ev)
+            try:
+                save_recorded(demo, req.question.strip(), req.mode, timed)
+            except Exception as e:  # noqa: BLE001 - the answer was delivered; a failed save must not break it
+                print(f"recorded run not saved: {e.__class__.__name__}: {e}", flush=True)
         except Exception as e:  # noqa: BLE001 - never leave the page hanging
             events.put({"type": "error", "code": "internal", "message": f"internal error: {e.__class__.__name__}: {e}"})
         finally:
@@ -444,6 +464,35 @@ async def ask(req: AskRequest, request: Request):
 
     return StreamingResponse(stream(), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+def save_recorded(demo: Demo, question: str, mode: str, timed: list[tuple[float, dict]]) -> Path | None:
+    """Step 5: keep every run that reached an answer, exactly as the page received it."""
+    if not timed or not replay.is_good(timed[-1][1]):
+        return None
+    done = timed[-1][1]
+    return replay.ReplayStore(STATE.replay_dir).save(
+        question=question, mode=mode, model=done.get("model") or demo.cfg["model"], cfg=demo.cfg,
+        workbook_sha256=demo.workbook_sha256, prompt_sha256=demo.prompt_sha256(mode),
+        timed_events=timed, run_log=done.get("log"))
+
+
+@app.get("/recorded")
+def recorded_index():
+    demo = STATE.demo
+    prompts = {m: demo.prompt_sha256(m) for m in ("lost", "context")}
+    return {"runs": replay.ReplayStore(STATE.replay_dir).index(
+        model=demo.cfg["model"], cfg=demo.cfg, workbook_sha256=demo.workbook_sha256, prompts=prompts)}
+
+
+@app.get("/recorded/{name}")
+def recorded_one(name: str):
+    try:
+        return replay.ReplayStore(STATE.replay_dir).load(name)
+    except FileNotFoundError:
+        return JSONResponse({"error": "no such recorded run"}, status_code=404)
+    except (ValueError, OSError) as e:
+        return JSONResponse({"error": str(e)}, status_code=409)
 
 
 @app.get("/health")
@@ -509,11 +558,22 @@ def workbook():
 app.mount("/", StaticFiles(directory=ROOT / "web", html=True), name="web")
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
+    import argparse
+
     import uvicorn
-    cfg = load_config()
+    ap = argparse.ArgumentParser(description="Run the demo app on 127.0.0.1.")
+    ap.add_argument("--port", type=int, help="app port (default: config.yaml port)")
+    ap.add_argument("--ollama-host", help="loopback Ollama address (default: config.yaml ollama_host)")
+    a = ap.parse_args([] if argv is None else argv)
+    if a.ollama_host:
+        STATE.cfg_overrides["ollama_host"] = require_loopback(a.ollama_host)
+    if a.port:
+        STATE.cfg_overrides["port"] = a.port
+    cfg = {**load_config(), **STATE.cfg_overrides}
     uvicorn.run(app, host=HOST, port=int(cfg["port"]), log_level="info")
 
 
 if __name__ == "__main__":
-    main()
+    import sys
+    main(sys.argv[1:])
