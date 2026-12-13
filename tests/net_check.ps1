@@ -16,7 +16,7 @@ nothing and needs no admin rights.
 Two sources for each table, checked BEFORE the command starts (preflight):
   processes:   CIM (Win32_Process)      or, if CIM is denied, the Windows Toolhelp snapshot API
   connections: Get-NetTCPConnection     or, if that is denied, `netstat -ano`
-If neither source works for a table, it stops before running the command and says so: in such a
+A connection source counts only if it shows a loopback connection the script itself holds open\n(positive control). If neither source works for a table, it stops before running the command and says so: in such a
 sandbox the connection check is a verification gap, not a pass or a fail.
 
 Exit codes (the result is also printed as one line "net_check result: ..."):
@@ -83,7 +83,7 @@ function Get-ProcsToolhelp {
 }
 function Get-ConnsNet {
     Get-NetTCPConnection -ErrorAction Stop | ForEach-Object {
-        [pscustomobject]@{ Pid = [int]$_.OwningProcess; Remote = "$($_.RemoteAddress)"; Port = [int]$_.RemotePort; State = "$($_.State)" }
+        [pscustomobject]@{ Pid = [int]$_.OwningProcess; LocalPort = [int]$_.LocalPort; Remote = "$($_.RemoteAddress)"; Port = [int]$_.RemotePort; State = "$($_.State)" }
     }
 }
 function Get-ConnsNetstat {
@@ -91,10 +91,11 @@ function Get-ConnsNetstat {
     if ($LASTEXITCODE -ne 0 -or -not $lines) { throw "netstat -ano failed (exit $LASTEXITCODE)" }
     $lines6 = & netstat.exe -ano -p TCPv6 2>$null
     foreach ($l in @($lines) + @($lines6)) {
-        if ($l -match '^\s*TCP\s+\S+\s+(\S+)\s+(\S+)\s+(\d+)\s*$') {
-            $remote, $state, $id = $Matches[1], $Matches[2], [int]$Matches[3]
+        if ($l -match '^\s*TCP\s+(\S+)\s+(\S+)\s+(\S+)\s+(\d+)\s*$') {
+            $local, $remote, $state, $id = $Matches[1], $Matches[2], $Matches[3], [int]$Matches[4]
             $i = $remote.LastIndexOf(':')
-            [pscustomobject]@{ Pid = $id; Remote = $remote.Substring(0, $i).Trim('[', ']'); Port = [int]$remote.Substring($i + 1); State = $state }
+            [pscustomobject]@{ Pid = $id; LocalPort = [int]$local.Substring($local.LastIndexOf(':') + 1)
+                               Remote = $remote.Substring(0, $i).Trim('[', ']'); Port = [int]$remote.Substring($i + 1); State = $state }
         }
     }
 }
@@ -107,12 +108,24 @@ foreach ($s in $(if ($Source -eq 'fallback') { @('toolhelp') } else { @('cim', '
         if ($n -gt 0) { $procSource = $s; break }
     } catch { $notes += "processes via ${s}: $($_.Exception.Message)" }
 }
-foreach ($s in $(if ($Source -eq 'fallback') { @('netstat') } else { @('net', 'netstat') })) {
-    try {
-        $null = @(if ($s -eq 'net') { Get-ConnsNet } else { Get-ConnsNetstat })
-        $connSource = $s; break
-    } catch { $notes += "connections via ${s}: $($_.Exception.Message)" }
-}
+# A source counts only if it shows a connection known to exist: this script opens a loopback
+# listener and connects to it, then looks for that exact connection, owned by this process.
+$listener = New-Object System.Net.Sockets.TcpListener([System.Net.IPAddress]::Loopback, 0)
+$listener.Start()
+$knownPort = $listener.LocalEndpoint.Port
+$client = New-Object System.Net.Sockets.TcpClient
+$client.Connect([System.Net.IPAddress]::Loopback, $knownPort)
+$accepted = $listener.AcceptTcpClient()
+try {
+    foreach ($s in $(if ($Source -eq 'fallback') { @('netstat') } else { @('net', 'netstat') })) {
+        try {
+            $conns = @(if ($s -eq 'net') { Get-ConnsNet } else { Get-ConnsNetstat })
+            $seenKnown = @($conns | Where-Object { $_.Pid -eq $PID -and ($_.LocalPort -eq $knownPort -or $_.Port -eq $knownPort) })
+            if ($seenKnown.Count -ge 1) { $connSource = $s; break }
+            $notes += "connections via ${s}: it returned $($conns.Count) rows but not this script's own open loopback connection (port $knownPort), so it cannot see connections here"
+        } catch { $notes += "connections via ${s}: $($_.Exception.Message)" }
+    }
+} finally { $accepted.Close(); $client.Close(); $listener.Stop() }
 Write-Host ("net_check preflight: processes via {0}, connections via {1}" -f `
     $(if ($procSource) { $procSource } else { 'NONE' }), $(if ($connSource) { $connSource } else { 'NONE' }))
 $notes | ForEach-Object { Write-Host "  (not available: $_)" }

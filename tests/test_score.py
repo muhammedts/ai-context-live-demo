@@ -270,3 +270,46 @@ def test_scorer_command_line():
     out = subprocess.run([sys.executable, str(Path(__file__).parent / "score.py"), CORRECT[0]],
                          capture_output=True, text=True, check=True).stdout
     assert "'passed': True" in out
+
+# ---- the date-scorer re-audit (audit/step-2-reaudit-date-scorer.md): the six cases it listed as
+# mis-scored, its representative cases, and more of the same kinds. The stated period must be
+# exactly 1 July to 30 September 2026 (or to an explicitly exclusive 1 October 2026).
+
+@pytest.mark.parametrize("period", [
+    "Q3 2026, using July 1, '25 to September 30, '25",              # Codex: apostrophe year
+    "Q3 2026, using July 1, \u201925 to September 30, \u201925",    # the same with a curly apostrophe
+    "Q3 2026, using 07/15/2026\u201309/29/2026",                    # Codex: en dash between two dates
+    "Q3 2026, using 07/15/2026-09/29/2026",                         # ASCII hyphen
+    "Q3 2026, using 07/15/2026\u201409/29/2026",                    # em dash
+    "Q3 2026, using 2026-07-01-2026-09-29",                         # ISO joined by a hyphen
+    "Q3 2026, from September 30 back to July 1",                    # Codex: reversed
+    "Q3 2026, on September 30 only",                                # Codex: a single day
+    "Q3 2026, from July 1",                                         # no end
+    "Q3 2026, July\u20091 to September\u200930, 2025",              # thin spaces, another year
+    "Q3 2026, 15th\u201330th Sep. 2026",                            # Codex: day range
+    "Q3 2026, 07/01/2026 to before 10/01/2026",                     # Codex: both dates ambiguous
+    "Q3 2026, 2026-07-01 to 2026-10-01 inclusive",                  # Codex: 1 October included
+    "Q3 2026, 7/1 to 9/30",                                         # no year: cannot be read, fails closed
+    "Q3 2026, 2026-07 to 2026-09",                                  # year-month only: fails closed
+    "Q3 2026 (July 1 to September 30, '26 and October 1-14, 2026)",
+])
+def test_date_reaudit_contradictory_periods_fail(period):
+    s = score(_answer(period))
+    assert not s["period"] and not s["passed"], s
+
+
+@pytest.mark.parametrize("period", [
+    "07/01/2026 to before 10/01/2026, dates in MM/DD/YYYY",         # Codex: declared order
+    "July 1 to October 1, 2026 (exclusive)",                        # Codex: exclusive after the year
+    "2026-07-01 to 2026-10-01 (exclusive)",                         # Codex: ISO exclusive
+    "07/01/2026 to 09/30/2026",                                     # Codex: the end proves the order
+    "01/07/2026 to 30/09/2026",
+    "July 1, '26 to September 30, '26",
+    "July\u20091 \u2013 September\u200930, 2026",
+    "1 July to 30 September 2026",
+    "01.07.2026 \u2013 30.09.2026",
+    "2026-07-01 to < 2026-10-01",
+])
+def test_date_reaudit_valid_periods_pass(period):
+    s = score(_answer(period))
+    assert s["passed"], s["reasons"]

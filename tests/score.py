@@ -47,6 +47,8 @@ import re
 import sys
 
 _DASHES = dict.fromkeys(map(ord, "‐‑‒–—−"), "-")
+_DASHES.update(dict.fromkeys(map(ord, "\u00a0\u2007\u2009\u200a\u202f"), " "))
+_DASHES.update({ord("\u2019"): "'", ord("\u2018"): "'"})
 
 
 def normalize(text: str) -> str:
@@ -153,21 +155,30 @@ _MONTHS = {"jan": 1, "feb": 2, "mar": 3, "apr": 4, "may": 5, "jun": 6, "jul": 7,
 _MON = r"(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?"
 MONTH_DAY = re.compile(r"\b" + _MON + r"\s+(\d{1,2})(?:st|nd|rd|th)?\b(?!\s*(?:m|mn|million|k)\b)")
 DAY_MONTH = re.compile(r"\b(\d{1,2})(?:st|nd|rd|th)?\s+(?:of\s+)?" + _MON + r"\b")
-ISO = re.compile(r"\b(\d{4})-(\d{2})-(\d{2})\b")
-MONTH_WORD = re.compile(r"\b(january|february|march|april|june|october|november|december|jan|feb|apr|jun|oct|nov|dec)\b")
-YEAR = re.compile(r"(?<![\d,.-])(20\d\d)(?![\d,-])")
+YEAR = re.compile(r"(?<![\d,.-])(20\d\d)(?![\d,-])|(?<![a-z\d])'(\d{2})\b")
 ALLOWED_DAYS = {(7, 1), (9, 30), (10, 1)}
-OCT1 = re.compile(r"\boct(?:ober)?\.?\s+1(?:st)?\b(?!\d)|\b1(?:st)?\s+(?:of\s+)?oct(?:ober)?\b")
-EXCLUSIVE_BEFORE = re.compile(r"(?:\bbefore|\bprior to|<|\bup to but not including|\bnot including|\bexcluding)\s*,?\s*(?:the\s+)?$")
-EXCLUSIVE_AFTER = re.compile(r"^\s*,?\s*\(?\s*(?:exclusive|not included|excluded)\b")
-INCLUSIVE_AFTER = re.compile(r"^\s*,?\s*\(?\s*(?:inclusive|included)\b")
+EXCLUSIVE_BEFORE = re.compile(r"(?:\bbefore|\bprior to|<|\bup to but not including|\bnot including|\bexcluding)"
+                              r"\s*,?\s*(?:the\s+)?(?:date\s*)?['\"]?$")
+EXCLUSIVE_AFTER = re.compile(r"^['\"]?\s*,?\s*\(?\s*(?:exclusive|not included|excluded)\b")
+INCLUSIVE_AFTER = re.compile(r"^['\"]?\s*,?\s*\(?\s*(?:inclusive|included)\b")
 
-
-NUMERIC_DATE = re.compile(r"(?<![\d/.\-])(\d{1,4})([/.\-])(\d{1,2})\2(\d{2,4})(?![\d/\-]|\.\d)")
-MONTH_DAY_RANGE = re.compile(r"\b" + _MON + r"\s+\d{1,2}(?:st|nd|rd|th)?\s*(?:-|to|through|thru|until|till|and)\s*"
-                             r"(\d{1,2})(?:st|nd|rd|th)?\b(?!\s*(?:-|/|\.)\d)(?!\d)")
-DAY_RANGE_MONTH = re.compile(r"\b(\d{1,2})(?:st|nd|rd|th)?\s*(?:-|to|through|thru|until|till|and)\s*"
-                             r"\d{1,2}(?:st|nd|rd|th)?\s+(?:of\s+)?" + _MON + r"\b")
+# Every date in the answer is found by one of these, as a span of text with its possible readings.
+_ORD = r"(?:st|nd|rd|th)?"
+_YR = r"(?:,?\s*(\d{4}|'\d{2}))?"                       # optional year after a day: ", 2026", " '26"
+_RSEP = r"\s*(?:-|to|through|thru|until|till|and)\s*"   # range separator (all dashes are "-" by now)
+NUMERIC = re.compile(r"(\d{4})([/.\-])(\d{1,2})\2(\d{1,2})|(\d{1,2})([/.\-])(\d{1,2})\6(\d{4}|\d{2})")
+MONTH_RANGE = re.compile(r"\b" + _MON + r"\s+(\d{1,2})" + _ORD + _RSEP + r"(\d{1,2})" + _ORD + r"\b" + _YR)
+RANGE_MONTH = re.compile(r"\b(\d{1,2})" + _ORD + _RSEP + r"(\d{1,2})" + _ORD + r"\s+(?:of\s+)?" + _MON + r"\b" + _YR)
+MONTH_DAY = re.compile(r"\b" + _MON + r"\s+(\d{1,2})" + _ORD + r"\b(?!\s*(?:m|mn|million|k)\b)" + _YR)
+DAY_MONTH = re.compile(r"\b(\d{1,2})" + _ORD + r"\s+(?:of\s+)?" + _MON + r"\b" + _YR)
+ORDER_MD = re.compile(r"\b(?:mm|month)\s*[/.\-]\s*(?:dd|day)\b|\bmonth[- ]first\b|\bus (?:date )?format\b")
+ORDER_DM = re.compile(r"\b(?:dd|day)\s*[/.\-]\s*(?:mm|month)\b|\bday[- ]first\b")
+DATE_LIKE = re.compile(r"\d+[/.\-]\d+[/.\-]\d+|(?<![\d.,])\d{1,2}/\d{1,2}(?![\d.,])|\b\d{4}[/.\-]\d{1,2}\b"
+                       r"|\b" + _MON + r"\s*\d{1,2}(?!\d)")
+MONTH_WORD = re.compile(r"\b(january|february|march|april|may|june|october|november|december|jan|feb|mar|apr|jun|oct"
+                        r"|nov|dec)\b")
+_MON_BEFORE = re.compile(_MON + r"\s+$")
+_MON_AFTER = re.compile(r"^\s*(?:of\s+)?" + _MON + r"\b")
 
 
 def _valid(y: int, m: int, d: int) -> bool:
@@ -179,83 +190,132 @@ def _valid(y: int, m: int, d: int) -> bool:
         return False
 
 
-def normalize_dates(t: str) -> tuple[str, list[str]]:
-    """Rewrite every numeric date as ISO (yyyy-mm-dd) so one set of rules checks them all.
-    Returns the rewritten text and the reasons for dates that cannot be read safely."""
-    reasons, found = [], []
-    for m in NUMERIC_DATE.finditer(t):
-        a, sep, b, c = m.group(1), m.group(2), m.group(3), m.group(4)
-        if len(a) == 4:                                   # 2026/07/01, 2026.07.01, 2026-07-01
-            found.append((m, [(int(a), int(b), int(c))]))
+def _year(s: str | None) -> int | None:
+    if not s:
+        return None
+    return 2000 + int(s[1:]) if s.startswith("'") else int(s)
+
+
+def find_dates(t: str) -> tuple[list[dict], list[str]]:
+    """Every date in the text, in text order: {start, end, text, readings: [(year or None, month, day)]}.
+    Day ranges give both ends. A numeric date whose day and month could be swapped is read in
+    the order the answer declares ("MM/DD/YYYY") or proves (another numeric date with a part
+    above 12); otherwise both readings are kept. Also returns the reasons for any date-like text
+    that could not be read: the score then fails (it fails closed)."""
+    taken: list[tuple[int, int]] = []
+    dates: list[dict] = []
+    reasons: list[str] = []
+
+    def free(s: int, e: int) -> bool:
+        return all(e <= a or s >= b for a, b in taken)
+
+    def add(s: int, e: int, readings: list) -> None:
+        taken.append((s, e))
+        dates.append({"start": s, "end": e, "readings": readings, "text": t[s:e]})
+
+    numeric = []
+    for m in NUMERIC.finditer(t):
+        s, e = m.span()
+        if (s and t[s - 1].isdigit()) or t[e:e + 1].isdigit() or re.match(r"[/.]\d", t[e:e + 2]):
             continue
-        if len(c) == 3 or len(a) == 3:
-            continue
-        y = int(c) + (2000 if len(c) == 2 else 0)
-        a, b = int(a), int(b)
-        found.append((m, [r for r in ((y, b, a), (y, a, b)) if _valid(*r)]))  # d/m/y, m/d/y
-    # the answer's own unambiguous numeric dates prove the order of the ambiguous ones
-    dm = any(int(m.group(1)) > 12 for m, _ in found if len(m.group(1)) <= 2)
-    md = any(int(m.group(3)) > 12 for m, _ in found if len(m.group(1)) <= 2)
-    out, last = [], 0
-    for m, readings in found:
-        readings = list(dict.fromkeys(readings))
+        if m.group(1):                                     # 2026-07-01, 2026/07/01, 2026.07.01
+            numeric.append((m, [(int(m.group(1)), int(m.group(3)), int(m.group(4)))]))
+        else:
+            a, b, y = int(m.group(5)), int(m.group(7)), int(m.group(8))
+            y += 2000 if len(m.group(8)) == 2 else 0
+            numeric.append((m, [(y, b, a), (y, a, b)]))    # d/m/y, m/d/y
+    declared_md, declared_dm = bool(ORDER_MD.search(t)), bool(ORDER_DM.search(t))
+    proven_dm = any(int(m.group(5)) > 12 for m, _ in numeric if not m.group(1))
+    proven_md = any(int(m.group(7)) > 12 for m, _ in numeric if not m.group(1))
+    dm = declared_dm or (proven_dm and not declared_md)
+    md = declared_md or (proven_md and not declared_dm)
+    for m, readings in numeric:
+        readings = [r for r in dict.fromkeys(readings) if _valid(*r)]
         if len(readings) == 2 and dm != md:
             readings = [readings[0] if dm else readings[1]]
         if not readings:
             reasons.append(f"period: {m.group(0)} is not a valid date")
+        elif len(readings) == 2:
+            (y1, m1, d1), (y2, m2, d2) = readings
+            reasons.append(f"period: {m.group(0)} can be read as {y1:04d}-{m1:02d}-{d1:02d} or "
+                           f"{y2:04d}-{m2:02d}-{d2:02d}, and nothing in the answer says which")
+        add(*m.span(), readings or [(0, 0, 0)])
+
+    for m in MONTH_RANGE.finditer(t):                     # "July 15-31, 2026": both ends
+        if not free(*m.span()) or _MON_AFTER.match(t[m.end(3):]) or re.match(r"\s*(?:m|mn|million|k)\b", t[m.end(3):]):
             continue
-        if len(readings) == 2:
-            iso = [f"{y:04d}-{mo:02d}-{d:02d}" for y, mo, d in readings]
-            reasons.append(f"period: {m.group(0)} can be read as {iso[0]} or {iso[1]}, and nothing in the answer "
-                           "says which")
-            out.append(t[last:m.start()] + f"{iso[0]} / {iso[1]}")
-        else:
-            y, mo, d = readings[0]
-            out.append(t[last:m.start()] + f"{y:04d}-{mo:02d}-{d:02d}")
-        last = m.end()
-    out.append(t[last:])
-    return "".join(out), reasons
+        mo, y = _MONTHS[m.group(1)[:3]], _year(m.group(4))
+        add(m.start(), m.end(2), [(y, mo, int(m.group(2)))])
+        add(m.start(3), m.end(), [(y, mo, int(m.group(3)))])
+    for m in RANGE_MONTH.finditer(t):                     # "15 to 30 September 2026": both ends
+        if not free(*m.span()) or _MON_BEFORE.search(t[:m.start()]):
+            continue
+        mo, y = _MONTHS[m.group(3)[:3]], _year(m.group(4))
+        add(m.start(), m.end(1), [(y, mo, int(m.group(1)))])
+        add(m.start(2), m.end(), [(y, mo, int(m.group(2)))])
+    for rx, mi, di in ((MONTH_DAY, 1, 2), (DAY_MONTH, 2, 1)):
+        for m in rx.finditer(t):
+            if free(*m.span()):
+                add(*m.span(), [(_year(m.group(3)), _MONTHS[m.group(mi)[:3]], int(m.group(di)))])
+
+    rest = list(t)
+    for s, e in taken:
+        rest[s:e] = " " * (e - s)
+    rest = "".join(rest)
+    for m in DATE_LIKE.finditer(rest):
+        reasons.append(f"period: {m.group(0).strip()!r} looks like a date but could not be read")
+        break
+    for m in MONTH_WORD.finditer(rest):
+        reasons.append(f"period: mentions a month outside July-September ({m.group(1)})")
+        break
+    return sorted(dates, key=lambda d: d["start"]), reasons
 
 
 def check_period(t: str) -> list[str]:
-    t, reasons = normalize_dates(t)
-    if not PERIOD.search(t):
-        reasons.append("period: July-September 2026 / Q3 2026 is not stated")
-    days = []
-    for m in MONTH_DAY.finditer(t):
-        days.append((_MONTHS[m.group(1)[:3]], int(m.group(2))))
-    for m in DAY_MONTH.finditer(t):
-        days.append((_MONTHS[m.group(2)[:3]], int(m.group(1))))
-    for m in MONTH_DAY_RANGE.finditer(t):                 # the end of "July 15-31"
-        days.append((_MONTHS[m.group(1)[:3]], int(m.group(2))))
-    for m in DAY_RANGE_MONTH.finditer(t):                 # the start of "15 to 30 September"
-        days.append((_MONTHS[m.group(2)[:3]], int(m.group(1))))
-    bad = sorted({d for d in days if d not in ALLOWED_DAYS})
-    for y, mo, d in ((int(a), int(b), int(c)) for a, b, c in ISO.findall(t)):
-        if y != 2026 or (mo, d) not in ALLOWED_DAYS:
-            bad.append((mo, d))
+    """The stated period must be exactly 1 July to 30 September 2026 (or to 1 October 2026 when
+    that end is explicitly exclusive). Every date is checked in every reading. When the answer
+    gives dates at all, the first must be 1 July and a later one the end of the quarter, so a
+    partial range, a reversed range or a single day fails even next to a correct "Q3 2026"."""
+    dates, reasons = find_dates(t)
+    bad, ends = [], []
+    for d in dates:
+        ok_all = True
+        for y, mo, day in d["readings"]:
+            if (y is not None and y != 2026) or (mo, day) not in ALLOWED_DAYS:
+                ok_all = False
+            if (mo, day) == (10, 1):
+                before, after = t[max(0, d["start"] - 30):d["start"]], t[d["end"]:d["end"] + 20]
+                if INCLUSIVE_AFTER.search(after) or not (EXCLUSIVE_BEFORE.search(before)
+                                                         or EXCLUSIVE_AFTER.search(after)):
+                    reasons.append("period: 1 October is only right as an exclusive end (\"before 1 October\"); "
+                                   "here it is included or not marked exclusive")
+                    ok_all = False
+        if not ok_all:
+            bad.append(d["text"].strip())
+        elif len(d["readings"]) == 1 and d["readings"][0][1:] in ((9, 30), (10, 1)):
+            ends.append(d)
     if bad:
-        reasons.append("period: date(s) that are not a Q3 2026 boundary: "
-                       + ", ".join(f"{mo:02d}-{d:02d}" for mo, d in bad))
-    for m in list(ISO.finditer(t)) + list(OCT1.finditer(t)):
-        if m.re is ISO and m.group(0) != "2026-10-01":
-            continue
-        before, after = t[max(0, m.start() - 30):m.start()], t[m.end():m.end() + 20]
-        if INCLUSIVE_AFTER.search(after) or not (EXCLUSIVE_BEFORE.search(before) or EXCLUSIVE_AFTER.search(after)):
-            reasons.append("period: 1 October is only right as an exclusive end (\"before 1 October\"); "
-                           "here it is included or not marked exclusive")
-            break
-    oct_ok = {(10, 1)}
-    for m in MONTH_WORD.finditer(t):
-        mo = _MONTHS[m.group(1)[:3]]
-        if mo == 10 and any(d in oct_ok for d in days if d[0] == 10):
-            continue
-        reasons.append(f"period: mentions a month outside July-September ({m.group(1)})")
-        break
-    years = {int(y) for y in YEAR.findall(t)} - {2026}
-    if years:
-        reasons.append("period: mentions another year " + ", ".join(map(str, sorted(years))))
-    return reasons
+        reasons.append("period: date(s) that are not a Q3 2026 boundary: " + ", ".join(bad))
+    incomplete = False
+    if dates and not bad:
+        first = dates[0]
+        if first["readings"][0][1:] != (7, 1):
+            reasons.append(f"period: the dates given do not start on 1 July (first date: {first['text'].strip()})")
+            incomplete = True
+        elif not any(e["start"] > first["start"] for e in ends):
+            reasons.append("period: the dates given do not run to 30 September (or to 1 October, exclusive)")
+            incomplete = True
+    years = set()
+    for m in YEAR.finditer(t):
+        years.add(int(m.group(1)) if m.group(1) else 2000 + int(m.group(2)))
+    for d in dates:
+        years.update(y for y, _, _ in d["readings"] if y is not None)
+    if years - {2026}:
+        reasons.append("period: mentions another year " + ", ".join(map(str, sorted(years - {2026}))))
+    complete = bool(dates) and not bad and not incomplete
+    if not (PERIOD.search(t) or (complete and 2026 in years)):
+        reasons.append("period: July-September 2026 / Q3 2026 is not stated")
+    return list(dict.fromkeys(reasons))
 
 
 # ------------------------------------------------------------------ calculation
