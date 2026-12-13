@@ -16,27 +16,25 @@ Three rules keep the demo honest:
 
 ## What the audience sees
 
-One local web page in Royal Cyber colors, large enough to read from the back of the room, with two tabs.
+One local web page that looks like any other AI chat tool: a generic "AI Assistant", large enough to read from the back of the room. Decision (13 December 2026): Tarek asked for a generic assistant instead of the "New hire / Colleague" tabs and pictures. The design was made in Claude Design; its source is kept unchanged in `design\` and the live page in `web\` is built from it.
 
-|  | Tab 1: New hire | Tab 2: Colleague |
+| | Mode 1: Data only | Mode 2: Data + business glossary |
 | --- | --- | --- |
 | Shown after | Slide 12 | Slide 13 |
-| Picture | `graduate.png` (lost) | `graduate_happy.png` |
 | The model receives | The data sheets only | The data sheets plus the context sheets |
 | Behavior | Not scripted. It may pick a number, ask what revenue means, or reach the right figure and state its assumptions. | Must answer SAR 9.2M in net invoiced sales for July to September 2026, calculated as invoices minus credit notes |
-| Badge | Systems, Numbers, Meaning, Access as questions | The same four lines filled in |
 
-Each tab has the same parts:
+The two modes are a switch in the header (keys 1 and 2). Every answer carries a tag with its mode. The page has:
 
-- A question box with three one-click questions, the first being "What was our revenue last quarter?".
-- The answer, streaming word by word.
-- A "What the AI did" strip that lists each query the model ran, in plain words and with the SQL on click.
-- A counter bar: input tokens, output tokens, total tokens, number of steps and seconds.
+- A composer with three one-click questions on the empty page, the first being "What was our revenue last quarter?".
+- The answer, streaming word by word, in large text.
+- A "Ran N queries" block above each answer that lists each query the model ran, in plain words, with the SQL and its result on click. While a query runs it says "Running query N…" (the server's query_started event).
+- A stats line under each answer: input tokens, output tokens, total tokens, number of steps (model calls) and seconds.
+- A header dot with the model status and the model name in the footer, both from the server.
 
-A comparison strip stays visible under both tabs. It shows the last result of each tab side by side: answer, total tokens, steps and time. This is the picture Tarek talks over.
+A Compare panel shows the last result of each mode side by side: answer, total tokens, steps and time, with a bar for tokens. This is the picture Tarek talks over.
 
-A small "Show the workbook" button opens a view of the Excel sheets, so the audience sees that the data really is the same.
-
+A "Data" button opens a read-only view of every Excel sheet, so the audience sees that the data really is the same.
 ## Model and runtime
 
 The model runs locally through Ollama, a free open-source model runner for Windows. The app talks to it on `localhost:11434`.
@@ -249,7 +247,7 @@ Audit step 3. Check error paths: Ollama not running, model not pulled, model rep
 
 ### Step 4: Web page
 
-- Build: `web\index.html`, `style.css`, `app.js` and the assets. Two tabs, question buttons, streaming answer, "What the AI did" strip, counter bar, comparison strip, workbook view. Royal Cyber colors, text readable at 1920 by 1080 from 10 meters, keyboard shortcuts 1 and 2 for the tabs and Enter to ask.
+- Build: `web\index.html`, `styles.css` and `app.js`, built from the Claude Design source in `design\`. A generic AI assistant: mode switch, one-click questions, streaming answer, "Ran N queries" block, stats line, Compare panel, Data view. Text readable at 1920 by 1080 from 10 meters. Keys: 1 and 2 switch mode and R plays the recorded run, but all three are ignored while typing in the composer; Alt+1 and Alt+2 switch mode from anywhere; Enter asks; typing a letter anywhere focuses the composer. The Compare panel needs full screen (F11) at 1280 by 720.
 - Done when: both tabs work end to end in Edge and Chrome with the network cable out and Wi-Fi off. Both tabs are also proven to work with the network off (carried over from the step 0 audit).
 
 ```text
@@ -258,7 +256,7 @@ Audit step 4. Open the page with the network disabled and list every request tha
 
 ### Step 5: Fallback and one-click start
 
-- Build: replay mode and `run_demo.bat`. Every successful run is saved to `replay\`. Pressing R replays the last good run for the current tab at its recorded speed, with a visible "Recorded run" label. The start script starts Ollama, loads the model, starts the app and opens the page.
+- Build: replay mode and `run_demo.bat`. Every successful run is saved to `replay\`. Pressing R replays a saved real run of the same question in the same mode at its recorded speed, with a visible "Recorded run" label; when there is none, the page says "No recorded run for this question" and replays nothing. Never sample data. The start script starts Ollama, loads the model, starts the app and opens the page.
 - Done when: from a cold laptop, one double-click gives a working page in under 2 minutes, replay works with Ollama stopped, and pressing R during a live answer cancels the live stream, shows the Recorded run label and leaves the comparison strip usable. The Ollama process that serves the demo is proven to start with cloud features disabled, for that process only (carried over from the step 0 audit).
 
 ```text
@@ -280,13 +278,13 @@ The demo adds about 3 minutes to a talk of about 22 minutes, which fits the 30-m
 
 | Moment | What Tarek does | What the room sees |
 | --- | --- | --- |
-| After slide 12 | Opens Tab 1, clicks the revenue question | Whatever the model does without context: a guess, a question back, or an answer with its assumptions. The counters climb. |
-| After slide 13 | Opens Tab 2, clicks the same question | SAR 9.2M in net invoiced sales, with the period and the calculation. The comparison strip shows both runs. |
+| After slide 12 | Picks mode 1 "Data only" (key 1), clicks the revenue question | Whatever the model does without context: a guess, a question back, or an answer with its assumptions. The counters climb. |
+| After slide 13 | Picks mode 2 "Data + business glossary" (key 2), clicks the same question | SAR 9.2M in net invoiced sales, with the period and the calculation. The Compare panel shows both runs. |
 | Slide 14 | Returns to the deck | The payoff: why the assistant can now defend the number |
 
 Three safeguards for a live run:
 
-- Start `run_demo.bat` 10 minutes before the talk and ask the question once in each tab, so the model is warm.
+- Start `run_demo.bat` 10 minutes before the talk and ask the question once in each mode, so the model is warm.
 - If an answer takes more than 120 seconds, press R. The recorded run plays with its label, and Tarek says it is a recording from this laptop.
 - Keep the laptop on power and close other heavy programs. A model on battery saver runs at half speed.
 

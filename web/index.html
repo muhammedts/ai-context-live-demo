@@ -1,101 +1,134 @@
-<!DOCTYPE html>
-<html lang="en">
+<!doctype html>
+<html lang="en" data-theme="light">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Live demo: the new hire and the colleague</title>
-<link rel="stylesheet" href="/style.css">
+<title>AI Assistant</title>
+<link rel="stylesheet" href="/styles.css">
 <link rel="icon" href="data:,">
 </head>
 <body>
-<header class="topbar">
-  <div class="brand">
-    <span class="brand-mark">Royal Cyber</span>
-    <span class="brand-title">Same model · same data · same question</span>
-  </div>
-  <nav class="tabs" role="tablist">
-    <button class="tab" role="tab" id="tab-lost" data-tab="lost" aria-selected="true"><kbd>1</kbd> New hire</button>
-    <button class="tab" role="tab" id="tab-context" data-tab="context" aria-selected="false"><kbd>2</kbd> Colleague</button>
-  </nav>
-  <button class="ghost" id="show-workbook" type="button">Show the workbook</button>
-</header>
 
-<main id="stage">
-  <!-- One panel per tab. Both are built from the same template below by app.js. -->
-</main>
+<!-- Inline icon set. No remote files. -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <defs>
+    <symbol id="i-chat" viewBox="0 0 24 24"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></symbol>
+    <symbol id="i-chevron" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></symbol>
+    <symbol id="i-db" viewBox="0 0 24 24"><ellipse cx="12" cy="6" rx="7" ry="3"/><path d="M5 6v6c0 1.7 3.1 3 7 3s7-1.3 7-3V6"/><path d="M5 12v6c0 1.7 3.1 3 7 3s7-1.3 7-3v-6"/></symbol>
+    <symbol id="i-compare" viewBox="0 0 24 24"><rect x="3" y="4" width="7" height="16" rx="1.5"/><rect x="14" y="4" width="7" height="16" rx="1.5"/></symbol>
+    <symbol id="i-table" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 4v16"/></symbol>
+    <symbol id="i-send" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
+    <symbol id="i-stop" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2.5" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 4l9 16H3z"/><path d="M12 10v4M12 17.5v.01"/></symbol>
+    <symbol id="i-retry" viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.6-5.9"/><path d="M4 4v5h5"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
+    <symbol id="i-recorded" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M10 8.5l5 3.5-5 3.5z" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-theme" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor" stroke="none"/></symbol>
+  </defs>
+</svg>
 
-<section class="compare" aria-label="Comparison of the last result in each tab">
-  <div class="compare-card" id="cmp-lost">
-    <div class="compare-head"><span class="dot dot-lost"></span>New hire <span class="muted">· data sheets only</span></div>
-    <div class="compare-answer" data-k="answer">No answer yet</div>
-    <div class="compare-stats">
-      <span><b data-k="total">–</b> tokens</span><span><b data-k="steps">–</b> steps</span><span><b data-k="seconds">–</b> s</span>
+<div class="app" id="app">
+
+  <header class="top" id="top">
+    <div class="top__left">
+      <svg class="icon icon--brand" aria-hidden="true"><use href="#i-chat"></use></svg>
+      <span class="brand">AI Assistant</span>
+      <span class="recorded recorded--header" id="recordedBadge" hidden>
+        <svg class="icon" aria-hidden="true"><use href="#i-recorded"></use></svg>Recorded run
+      </span>
     </div>
-  </div>
-  <div class="compare-card" id="cmp-context">
-    <div class="compare-head"><span class="dot dot-context"></span>Colleague <span class="muted">· data sheets + context sheets</span></div>
-    <div class="compare-answer" data-k="answer">No answer yet</div>
-    <div class="compare-stats">
-      <span><b data-k="total">–</b> tokens</span><span><b data-k="steps">–</b> steps</span><span><b data-k="seconds">–</b> s</span>
+
+    <div class="seg" role="group" aria-label="Answer mode" id="modeSwitch">
+      <button type="button" class="seg__btn" data-mode="lost" aria-pressed="true">Data only <kbd>1</kbd></button>
+      <button type="button" class="seg__btn" data-mode="context" aria-pressed="false">Data + business glossary <kbd>2</kbd></button>
     </div>
+
+    <div class="top__right">
+      <span class="status" id="status" role="status" data-state="loading">
+        <span class="status__dot" aria-hidden="true"></span><span><span class="status__prefix">Model </span><span id="statusText">loading</span></span>
+      </span>
+      <button type="button" class="btn" id="compareBtn" aria-pressed="false" aria-controls="compare">
+        <svg class="icon" aria-hidden="true"><use href="#i-compare"></use></svg>Compare
+      </button>
+      <button type="button" class="btn" id="dataBtn" aria-haspopup="dialog">
+        <svg class="icon" aria-hidden="true"><use href="#i-table"></use></svg>Data
+      </button>
+      <button type="button" class="btn btn--icon" id="themeBtn" aria-label="Switch to dark theme">
+        <svg class="icon" aria-hidden="true"><use href="#i-theme"></use></svg>
+      </button>
+    </div>
+  </header>
+
+  <div class="banner" id="timeoutBanner" hidden>
+    <svg class="icon" aria-hidden="true"><use href="#i-clock"></use></svg>
+    <span>Taking longer than usual · press <kbd>R</kbd> to play the recorded run</span>
+    <button type="button" class="banner__btn" id="playRecordedBtn">Play recorded run</button>
   </div>
-</section>
 
-<footer class="footer">
-  <span id="health"><span class="status-dot" id="health-dot"></span><span id="health-text">Checking the local model…</span></span>
-  <span class="muted">Everything runs on this laptop. No internet.</span>
-  <span class="muted">Keys: <kbd>1</kbd> <kbd>2</kbd> switch tabs · <kbd>Enter</kbd> asks</span>
-</footer>
-
-<template id="panel-template">
-  <section class="panel" role="tabpanel">
-    <aside class="who">
-      <img class="who-pic" alt="">
-      <div class="who-name"></div>
-      <div class="who-sub"></div>
-      <dl class="badge"></dl>
-    </aside>
-    <div class="work">
-      <form class="ask" autocomplete="off">
-        <input class="question" type="text" maxlength="500" aria-label="Question">
-        <button class="ask-btn" type="submit">Ask</button>
-      </form>
-      <div class="presets"></div>
-      <div class="answer-box">
-        <div class="answer-head">
-          <span>Answer</span>
-          <!-- Step 5: replay shows this label; it can never be hidden while a recording plays. -->
-          <span class="recorded-label" hidden>Recorded run</span>
-          <span class="run-state"></span>
+  <div class="body">
+    <main class="chat">
+      <div class="chat__scroll" id="scroll">
+        <div class="col" id="thread">
+          <section class="empty" id="empty">
+            <h1 class="empty__title">What would you like to know about the billing workbook?</h1>
+            <div class="chips" id="chips"></div>
+          </section>
         </div>
-        <div class="answer" aria-live="polite"></div>
-        <div class="error" role="alert" hidden></div>
       </div>
-      <div class="did">
-        <div class="did-head">What the AI did <span class="muted">(click a step to see its SQL)</span></div>
-        <ol class="did-list"></ol>
-      </div>
-      <div class="counters">
-        <div class="counter"><b data-c="input">0</b><span>input tokens</span></div>
-        <div class="counter"><b data-c="output">0</b><span>output tokens</span></div>
-        <div class="counter total"><b data-c="total">0</b><span>total tokens</span></div>
-        <div class="counter"><b data-c="steps">0</b><span>steps</span></div>
-        <div class="counter"><b data-c="seconds">0.0</b><span>seconds <small>(page clock, question to answer)</small></span></div>
-      </div>
-    </div>
-  </section>
-</template>
 
-<div class="modal" id="workbook" hidden>
-  <div class="modal-box" role="dialog" aria-label="The workbook">
-    <div class="modal-head">
-      <span id="wb-title">The workbook</span>
-      <button class="ghost" id="wb-close" type="button">Close <kbd>Esc</kbd></button>
-    </div>
-    <div class="wb-sheets" id="wb-sheets"></div>
-    <div class="wb-note" id="wb-note"></div>
-    <div class="wb-table-wrap"><table class="wb-table" id="wb-table"></table></div>
+      <div class="toast" id="toast" hidden>
+        <svg class="icon" aria-hidden="true"><use href="#i-clock"></use></svg><span id="toastText">An answer is still running</span>
+      </div>
+
+      <form class="composer" id="composer" autocomplete="off">
+        <div class="col">
+          <div class="composer__box" id="composerBox">
+            <label class="sr-only" for="question">Your question</label>
+            <textarea id="question" rows="2" maxlength="2000" placeholder="Ask about invoices, credit notes, bank receipts or customers"></textarea>
+            <button type="button" class="btn btn--stop" id="stopBtn" hidden>
+              <svg class="icon" aria-hidden="true"><use href="#i-stop"></use></svg>Stop
+            </button>
+            <button type="submit" class="btn btn--primary" id="sendBtn">
+              Send<svg class="icon" aria-hidden="true"><use href="#i-send"></use></svg>
+            </button>
+          </div>
+          <p class="foot">
+            <span><span id="modelName"></span> · open source · runs locally · no internet<span class="foot__sample" id="sampleNote" hidden> · sample data, not connected</span></span>
+            <span>Enter to send · Shift+Enter for a new line</span>
+          </p>
+        </div>
+      </form>
+    </main>
+
+    <aside class="compare" id="compare" aria-labelledby="compareTitle" hidden>
+      <div class="compare__head">
+        <h2 id="compareTitle">Compare</h2>
+        <button type="button" class="btn btn--icon" id="compareClose" aria-label="Close compare">
+          <svg class="icon" aria-hidden="true"><use href="#i-x"></use></svg>
+        </button>
+      </div>
+      <div class="compare__cards" id="cards"></div>
+    </aside>
   </div>
+
+  <div class="overlay" id="dataOverlay" hidden>
+    <section class="sheet" role="dialog" aria-modal="true" aria-labelledby="dataTitle" id="dataDialog">
+      <div class="sheet__head">
+        <h2 id="dataTitle">Workbook data</h2>
+        <span class="tag">Read-only</span>
+        <span class="sheet__file" id="dataFile"></span>
+        <button type="button" class="btn btn--icon" id="dataClose" aria-label="Close data view">
+          <svg class="icon" aria-hidden="true"><use href="#i-x"></use></svg>
+        </button>
+      </div>
+      <div class="tabs" role="tablist" aria-label="Sheets" id="sheetTabs"></div>
+      <div class="sheet__body" id="sheetPanel" role="tabpanel" tabindex="0"></div>
+      <p class="sheet__foot" id="sheetFoot"></p>
+    </section>
+  </div>
+
+  <div class="sr-only" id="live" aria-live="polite"></div>
 </div>
 
 <script src="/app.js"></script>

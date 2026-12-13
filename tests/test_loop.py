@@ -270,6 +270,15 @@ def test_cancel_set_before_the_client_exists_still_cancels(demo):
         assert events[-1]["code"] == "cancelled" and srv.requests == 0
 
 
+def test_query_started_comes_right_before_each_query(demo):
+    events = run(demo, Scripted([tool_reply(SQL), tool_reply(SQL), text_reply("answer")]))
+    kinds = [(e["type"], e.get("query_no")) for e in events if e["type"] in ("query_started", "step")]
+    assert kinds == [("query_started", 1), ("step", 1), ("query_started", 2), ("step", 2)]
+    for i, e in enumerate(events):
+        if e["type"] == "query_started":
+            assert events[i + 1]["type"] == "step" and events[i + 1]["step"] == e["step"]
+
+
 # ---------------------------------------------------- localhost only
 
 @pytest.mark.parametrize("url", ["http://10.0.0.5:11434", "https://ollama.com", "http://127.0.0.1.example.com:11434",

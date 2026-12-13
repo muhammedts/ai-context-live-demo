@@ -11,10 +11,10 @@ What it does, in a fresh temporary browser profile (inside live-demo\\, deleted 
   dead local port (--proxy-server=127.0.0.1:9). Background services are switched off.
 - Logs every request the page makes (Chrome DevTools Protocol, Network domain), plus
   console errors and page exceptions.
-- At 1920x1080: asks the first preset question in tab 1 (keys "1" then Enter) and in
-  tab 2 (key "2", then a click on the preset), waits for the "done" event, and reads the
-  numbers shown on the page. Compares them with the "done" record of the newest run log
-  in runs\\ for that mode.
+- At 1920x1080: Stop on a real question; busy (another client holds the server); an error
+  (a question over 500 characters, HTTP 422); mode 1 and mode 2 asked by keyboard, with the
+  timeout banner (?cutoff=) and R without a saved run at 30 s. Reads the page's numbers for
+  each mode and compares them with the "done" record of that run's log in runs\\.
 - Takes screenshots (1920x1080 and 1280x720, both tabs and the workbook view) and checks
   each for content that overflows the window.
 
@@ -152,32 +152,42 @@ class Cdp:
         path.write_bytes(base64.b64decode(data))
 
 
+
 OVERFLOW_JS = r"""
 (() => {
   const W = innerWidth, H = innerHeight, out = [];
   if (document.documentElement.scrollWidth > W + 1) out.push(`page is ${document.documentElement.scrollWidth}px wide`);
   if (document.documentElement.scrollHeight > H + 1) out.push(`page is ${document.documentElement.scrollHeight}px tall`);
+  // scroll areas (their content may extend past their own box) and text that is clamped on purpose
+  const inner = '.chat__scroll, .sheet__body, .table-wrap, .compare__cards, .compare, .tool__list, .card__answer, .sql, pre';
   for (const e of document.querySelectorAll('body *')) {
     if (!e.offsetParent && getComputedStyle(e).position !== 'fixed') continue;
     const r = e.getBoundingClientRect();
     if (r.width === 0 || r.height === 0) continue;
-    if (e.closest('.answer, .did-list, .wb-table-wrap, .compare-answer, .did-detail')) continue; // scroll or ellipsis areas
-    if (r.right > W + 1 || r.bottom > H + 1 || r.left < -1) out.push(`${e.tagName.toLowerCase()}.${e.className}: ${Math.round(r.left)},${Math.round(r.top)} ${Math.round(r.width)}x${Math.round(r.height)}`);
+    if (e.closest('svg') || e.closest('.sr-only')) continue;  // icons; screen-reader-only text is clipped on purpose
+    const inScroll = e.parentElement && e.parentElement.closest(inner);
+    if (!inScroll && (r.right > W + 1 || r.bottom > H + 1 || r.left < -1))
+      out.push(`${e.tagName.toLowerCase()}.${e.className}: ${Math.round(r.left)},${Math.round(r.top)} ${Math.round(r.width)}x${Math.round(r.height)}`);
     const cs = getComputedStyle(e);
-    if (['hidden', 'clip'].includes(cs.overflowX) && e.scrollWidth > e.clientWidth + 1 && !e.closest('.compare-answer')) out.push(`clipped text in ${e.tagName.toLowerCase()}.${e.className}`);
+    if (!inScroll && !e.matches(inner) && ['hidden', 'clip'].includes(cs.overflowX) && e.scrollWidth > e.clientWidth + 1 && cs.textOverflow !== 'ellipsis')
+      out.push(`clipped content in ${e.tagName.toLowerCase()}.${e.className}`);
   }
   return out.slice(0, 20);
 })()
 """
 
-PAGE_NUMBERS_JS = r"""
+# The page's own record of the last run in a mode (built only from server events) plus what is drawn.
+PAGE_RUN_JS = r"""
 ((mode) => {
-  const p = document.getElementById('panel-' + mode);
-  const num = (k) => Number(p.querySelector(`[data-c="${k}"]`).textContent.replace(/,/g, ''));
-  return {answer: p.querySelector('.answer').textContent, input: num('input'), output: num('output'), total: num('total'),
-          steps: num('steps'), page_seconds: num('seconds'), steps_listed: p.querySelectorAll('.did-item').length,
-          run_state: p.querySelector('.run-state').textContent, error: p.querySelector('.error').hidden ? null : p.querySelector('.error').textContent,
-          compare: [...document.querySelectorAll('#cmp-' + mode + ' [data-k]')].map(e => e.textContent)};
+  const s = AssistantUI.state;
+  const runs = s.messages.filter(m => m.kind === 'run' && m.mode === mode && m.status === 'done');
+  const m = runs[runs.length - 1];
+  if (!m) return null;
+  const last = s.last[mode];
+  return {answer: m.answer, input: m.tokens.input, output: m.tokens.output, total: m.tokens.total, steps: m.modelSteps,
+          queries: m.steps.length, page_seconds: Number(m.seconds.toFixed(1)), stats_line: m.stats.textContent,
+          tool_label: m.toolLabel.textContent, mode_tag: m.node.querySelector('.tag').textContent,
+          compare: {total: last.total, steps: last.steps, seconds: Number(last.seconds.toFixed(1))}};
 })
 """
 
@@ -190,17 +200,28 @@ def newest_done(mode: str, since: float) -> dict | None:
     return next((r for r in rows if r["kind"] == "done"), None)
 
 
-def wait_done(cdp: Cdp, mode: str, limit: float = 400, mid_shot: Path | None = None) -> float:
+def idle(cdp: Cdp) -> bool:
+    return bool(cdp.js("AssistantUI.state.running === null"))
+
+
+def ask_by_keyboard(cdp: Cdp, question: str) -> None:
+    """Type in the composer and press Enter, as the presenter would."""
+    cdp.js("document.getElementById('question').focus()")
+    cdp.call("Input.insertText", text=question)
+    cdp.key("Enter", "Enter", 13, "\r")
+
+
+def wait_done(cdp: Cdp, limit: float = 400, at30=None) -> float:
     t0 = time.time()
-    shot_taken = False
+    fired = False
     while time.time() - t0 < limit:
         cdp.pump(1.0)
-        if mid_shot and not shot_taken and time.time() - t0 > 30:
-            cdp.shot(mid_shot)
-            shot_taken = True
-        if cdp.js("state.running === null"):
+        if at30 and not fired and time.time() - t0 > 30:
+            at30()
+            fired = True
+        if idle(cdp):
             return time.time() - t0
-    raise TimeoutError(f"{mode}: no final event after {limit} s")
+    raise TimeoutError(f"no final event after {limit} s")
 
 
 def main() -> int:
@@ -208,6 +229,7 @@ def main() -> int:
     ap.add_argument("--browser", choices=sorted(BROWSERS), required=True)
     ap.add_argument("--out", default=str(ROOT / "audit" / "step-4-screens"))
     ap.add_argument("--no-ask", action="store_true", help="layout and requests only, no model runs")
+    ap.add_argument("--cutoff", type=int, default=20, help="timeout banner after this many seconds (page ?cutoff=)")
     a = ap.parse_args()
     sys.stdout.reconfigure(encoding="utf-8")
     out = Path(a.out)
@@ -226,7 +248,8 @@ def main() -> int:
             "--proxy-server=127.0.0.1:9", "--proxy-bypass-list=127.0.0.1",
             "--window-size=1920,1080", "about:blank"]
     proc = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    report = {"browser": tag, "version": None, "requests": [], "console": [], "overflow": {}, "runs": {}}
+    report = {"browser": tag, "version": None, "requests": [], "console": [], "overflow": {}, "runs": {}, "states": {}}
+    q = "What was our revenue last quarter?"
     try:
         for _ in range(100):
             try:
@@ -241,59 +264,95 @@ def main() -> int:
         for domain in ("Network", "Page", "Runtime", "Log"):
             cdp.call(f"{domain}.enable")
         cdp.size(1920, 1080)
-        cdp.call("Page.navigate", url=APP + "/")
+        cdp.call("Page.navigate", url=f"{APP}/?cutoff={a.cutoff}")
         cdp.pump(3)
-        # Remote access proof: the browser itself cannot reach the internet.
         report["internet_probe"] = cdp.js(
             "fetch('https://example.com/', {mode: 'no-cors'}).then(() => 'REACHED', e => 'blocked: ' + e.message)")
-        cdp.shot(out / f"{tag}-1920x1080-tab1-start.png")
-        report["overflow"]["1920 tab1 start"] = cdp.js(OVERFLOW_JS)
+        report["states"]["health"] = cdp.js("[document.getElementById('statusText').textContent, document.getElementById('modelName').textContent, document.getElementById('sampleNote').hidden]")
+        cdp.shot(out / f"{tag}-1920x1080-empty.png")
+        report["overflow"]["1920 empty"] = cdp.js(OVERFLOW_JS)
 
         since = time.time()
         if not a.no_ask:
-            # Tab 1: keys "1" then Enter (the box holds the first preset question).
-            cdp.key("1", "Digit1", 49, "1")
+            # Stop: a real question, stopped after 4 s. The server must release the lock (next steps prove it).
+            cdp.js("document.querySelector('.chip').click()")
+            cdp.pump(4)
+            cdp.js("document.getElementById('stopBtn').click()")
+            cdp.pump(2)
+            report["states"]["stop"] = cdp.js("(() => { const m = AssistantUI.state.messages.slice(-1)[0]; return [m.status, m.stats.textContent, AssistantUI.state.running === null]; })()")
+            cdp.shot(out / f"{tag}-1920x1080-stopped.png")
+            # Busy: another client holds the server (a real POST /ask), then the page asks.
+            cdp.js("window.__other = new AbortController(); fetch('/ask', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({question: 'What was our revenue last quarter?', mode: 'context'}), signal: window.__other.signal}).catch(() => {}); 'sent'")
+            cdp.pump(1.5)
+            ask_by_keyboard(cdp, q)
+            cdp.pump(1.0)
+            report["states"]["busy"] = cdp.js("[document.getElementById('toast').hidden, document.getElementById('toastText').textContent]")
+            cdp.shot(out / f"{tag}-1920x1080-busy.png")
+            cdp.js("window.__other.abort(); 'aborted'")
+            cdp.pump(2.5)
+            # Error: a question over 500 characters is refused by the server (HTTP 422).
+            ask_by_keyboard(cdp, "x" * 600)
+            cdp.pump(1.5)
+            report["states"]["error"] = cdp.js("(() => { const e = [...document.querySelectorAll('.msg--error')].slice(-1)[0]; return e ? e.textContent.trim() : null; })()")
+            cdp.shot(out / f"{tag}-1920x1080-error.png")
+
+            # Mode 1 (key 1, typed question, Enter). At 30 s: timeout banner (cutoff) and R with no saved run.
             cdp.js("document.activeElement && document.activeElement.blur()")
-            cdp.key("Enter", "Enter", 13, "\r")
-            secs = wait_done(cdp, "lost", mid_shot=out / f"{tag}-1920x1080-tab1-running.png")
-            page_nums = cdp.js(PAGE_NUMBERS_JS + "('lost')")
-            report["runs"]["lost"] = {"page": page_nums, "server_log_done": newest_done("lost", since), "wall": round(secs, 1)}
-            cdp.shot(out / f"{tag}-1920x1080-tab1-done.png")
-            report["overflow"]["1920 tab1 done"] = cdp.js(OVERFLOW_JS)
-            # Expand the first step to show its SQL.
-            cdp.js("document.querySelector('#panel-lost .did-line') && document.querySelector('#panel-lost .did-line').click()")
-            cdp.pump(0.3)
-            cdp.shot(out / f"{tag}-1920x1080-tab1-sql-open.png")
-            # Tab 2: key "2", then a click on the first preset.
+            cdp.key("1", "Digit1", 49, "1")
+
+            def at30_lost():
+                cdp.shot(out / f"{tag}-1920x1080-running-timeout-banner.png")
+                report["states"]["timeout_banner_visible"] = cdp.js("!document.getElementById('timeoutBanner').hidden")
+                report["states"]["tool_label_running"] = cdp.js("AssistantUI.state.running && AssistantUI.state.running.toolLabel.textContent")
+                cdp.js("document.activeElement && document.activeElement.blur()")
+                cdp.key("r", "KeyR", 82, "r")
+                cdp.pump(0.4)
+                report["states"]["r_without_saved_run"] = cdp.js("[document.getElementById('toast').hidden, document.getElementById('toastText').textContent, AssistantUI.state.running !== null]")
+                cdp.shot(out / f"{tag}-1920x1080-r-no-recorded-run.png")
+
+            ask_by_keyboard(cdp, q)
+            secs = wait_done(cdp, at30=at30_lost)
+            report["runs"]["lost"] = {"page": cdp.js(PAGE_RUN_JS + "('lost')"), "server_log_done": newest_done("lost", since), "wall": round(secs, 1)}
+            cdp.shot(out / f"{tag}-1920x1080-lost-done.png")
+            report["overflow"]["1920 lost done"] = cdp.js(OVERFLOW_JS)
+            cdp.js("(() => { const m = AssistantUI.state.messages.filter(x => x.kind === 'run').slice(-1)[0]; m.toolHead.click(); const s = m.list.querySelector('.step__head'); if (s) s.click(); })()")
+            cdp.pump(0.4)
+            cdp.shot(out / f"{tag}-1920x1080-lost-queries-open.png")
+
+            # Mode 2 (key 2, typed question, Enter).
+            cdp.js("document.activeElement && document.activeElement.blur()")
             cdp.key("2", "Digit2", 50, "2")
-            cdp.js("document.querySelector('#panel-context .preset').click()")
-            secs = wait_done(cdp, "context", mid_shot=out / f"{tag}-1920x1080-tab2-running.png")
-            page_nums = cdp.js(PAGE_NUMBERS_JS + "('context')")
-            report["runs"]["context"] = {"page": page_nums, "server_log_done": newest_done("context", since), "wall": round(secs, 1)}
-            cdp.shot(out / f"{tag}-1920x1080-tab2-done.png")
-            report["overflow"]["1920 tab2 done"] = cdp.js(OVERFLOW_JS)
-        else:
-            cdp.key("2", "Digit2", 50, "2")
-            cdp.pump(0.3)
-            cdp.shot(out / f"{tag}-1920x1080-tab2-start.png")
-            report["overflow"]["1920 tab2 start"] = cdp.js(OVERFLOW_JS)
-        # Workbook view.
-        cdp.js("document.getElementById('show-workbook').click()")
-        cdp.pump(1.5)
-        cdp.shot(out / f"{tag}-1920x1080-workbook.png")
-        report["overflow"]["1920 workbook"] = cdp.js(OVERFLOW_JS)
+            ask_by_keyboard(cdp, q)
+            secs = wait_done(cdp, at30=lambda: cdp.shot(out / f"{tag}-1920x1080-context-running.png"))
+            report["runs"]["context"] = {"page": cdp.js(PAGE_RUN_JS + "('context')"), "server_log_done": newest_done("context", since), "wall": round(secs, 1)}
+            cdp.shot(out / f"{tag}-1920x1080-context-done.png")
+            report["overflow"]["1920 context done"] = cdp.js(OVERFLOW_JS)
+        # Compare and Data views.
+        cdp.js("document.getElementById('compareBtn').click()")
+        cdp.pump(0.6)
+        cdp.shot(out / f"{tag}-1920x1080-compare.png")
+        report["overflow"]["1920 compare"] = cdp.js(OVERFLOW_JS)
+        cdp.js("document.getElementById('dataBtn').click()")
+        cdp.pump(1.0)
+        report["states"]["data_view"] = cdp.js("[document.getElementById('dataFile').textContent, document.querySelectorAll('#sheetTabs .tab').length, document.getElementById('sheetFoot').textContent]")
+        cdp.shot(out / f"{tag}-1920x1080-data.png")
+        report["overflow"]["1920 data"] = cdp.js(OVERFLOW_JS)
         cdp.key("Escape", "Escape", 27)
+        cdp.pump(0.3)
+        cdp.js("document.getElementById('compareBtn').getAttribute('aria-pressed') === 'true' && document.getElementById('compareBtn').click()")
         # 1280 x 720.
         cdp.size(1280, 720)
-        for k, name in (("1", "tab1"), ("2", "tab2")):
-            cdp.key(k, f"Digit{k}", 48 + int(k), k)
-            cdp.pump(0.4)
-            cdp.shot(out / f"{tag}-1280x720-{name}.png")
-            report["overflow"][f"1280 {name}"] = cdp.js(OVERFLOW_JS)
-        cdp.js("document.getElementById('show-workbook').click()")
-        cdp.pump(1)
-        cdp.shot(out / f"{tag}-1280x720-workbook.png")
-        report["overflow"]["1280 workbook"] = cdp.js(OVERFLOW_JS)
+        cdp.shot(out / f"{tag}-1280x720-chat.png")
+        report["overflow"]["1280 chat"] = cdp.js(OVERFLOW_JS)
+        cdp.js("document.getElementById('compareBtn').click()")
+        cdp.pump(0.6)
+        cdp.shot(out / f"{tag}-1280x720-compare.png")
+        report["overflow"]["1280 compare"] = cdp.js(OVERFLOW_JS)
+        cdp.js("document.getElementById('compareBtn').click()")
+        cdp.js("document.getElementById('dataBtn').click()")
+        cdp.pump(0.8)
+        cdp.shot(out / f"{tag}-1280x720-data.png")
+        report["overflow"]["1280 data"] = cdp.js(OVERFLOW_JS)
         cdp.pump(0.5)
 
         for ev in cdp.events:

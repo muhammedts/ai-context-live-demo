@@ -12,8 +12,10 @@ The same small open-source model runs on the presenter's laptop and answers the 
 | 2 · Data + business glossary (`context`) | The same sheets **plus** the workbook's `ctx_` sheets (glossary, column meanings, rules) | SAR 9.2M in net invoiced sales for July to September 2026, invoices minus credit notes |
 
 Everything else is identical: model, prompt template, tool, step limit, settings. The model
-queries the workbook with read-only SQL, and the page shows each query, the answer as it streams,
-and counters for input, output and total tokens, steps and seconds.
+queries the workbook with read-only SQL. The page looks like any AI chat tool: a mode switch in
+the header (keys 1 and 2, Alt+1/Alt+2 while typing), each query in a "Ran N queries" block, the
+answer as it streams, a stats line (input, output and total tokens, steps, seconds), a Compare
+panel and a read-only Data view of every sheet. A "step" is one model call; a query is one SQL run.
 
 All figures in the workbook are illustrative; they describe no real company.
 
@@ -22,7 +24,7 @@ All figures in the workbook are illustrative; they describe no real company.
 | Moment | Presenter | Room sees |
 | --- | --- | --- |
 | After slide 12 | Mode 1, clicks the revenue question | Whatever the model does without context. Counters climb. |
-| After slide 13 | Mode 2, the same question | SAR 9.2M with period and calculation; the comparison shows both runs |
+| After slide 13 | Mode 2, the same question | SAR 9.2M with period and calculation; the Compare panel shows both runs |
 | Slide 14 | Back to the deck | Why the assistant can now defend the number |
 
 Safeguards: start 10 minutes early and ask once in each mode (warm model); if an answer takes
@@ -39,7 +41,7 @@ Claude Code builds each step; Codex audits it independently (see "How this was b
 | 1 | Workbook and loader | yes | PASS (re-audit 3) | [0a7bfa7](https://github.com/muhammedts/ai-context-live-demo/commit/0a7bfa7) | [step-1-reaudit-3.md](audit/step-1-reaudit-3.md) |
 | 2 | Question loop, SQL boundary, token totals | yes | FAIL, fixed, waiting for re-audit | [c92c7f6](https://github.com/muhammedts/ai-context-live-demo/commit/c92c7f6) + fixes | [step-2-3-audit.md](audit/step-2-3-audit.md) |
 | 3 | Streaming API | yes | FAIL, fixed, waiting for re-audit | as step 2 | [step-2-3-audit.md](audit/step-2-3-audit.md) |
-| 4 | Web page | yes; generic assistant redesign pending | not audited yet | [cd7783a](https://github.com/muhammedts/ai-context-live-demo/commit/cd7783a) | [step-4-build.md](audit/step-4-build.md) |
+| 4 | Web page (generic AI assistant, from the Claude Design source in `design\`) | yes, rebuilt and wired 13 Dec | not audited yet | see build notes | [step-4-build.md](audit/step-4-build.md) |
 | 5 | Recorded-run fallback, one-click start | no | | | |
 | 6 | Rehearsal report | no | | | |
 

@@ -1,5 +1,10 @@
 # Step 4 build notes: web page
 
+> **Superseded page (13 December 2026, afternoon).** Tarek asked for a generic AI assistant
+> instead of the New hire / Colleague tabs. The page below was replaced by the Claude Design page;
+> see "Rebuild: generic AI assistant wired to the server" at the end. The old page and its pictures
+> stay in Git history only (commit cd7783a).
+
 Built on 2026-12-13 while Codex audits steps 2 and 3 (commit c92c7f6). Following the
 coordinator's working rule for that time, I did not change `app\prompts.py`, the loop, the SQL
 boundary or the API behaviour under audit.
@@ -188,3 +193,86 @@ numbers equal the server log:
 
 The screenshots in `audit\step-4-screens\` are from this rerun. This page is replaced next by
 the generic assistant design (Tarek's decision).
+
+## Rebuild: generic AI assistant wired to the server (13 December 2026)
+
+Tarek asked for a page "like any other LLM tool", generic, no New hire. He made the design in
+Claude Design (canvas `CnudpmALf9o5YydfD3PP2L`) and saved it to `design\`. The coordinator relayed
+the wiring brief. `design\` is committed unchanged as the reference (it plays placeholder sample
+events and is never served); the live page in `web\` is built from it.
+
+### What changed
+
+| File | Change |
+| --- | --- |
+| `design\index.html`, `styles.css`, `app.js` | Committed unchanged (Claude Design source, saved 13:59:49). The two `http://` strings in `design\app.js` are the SVG namespace and a sample error message, not requests |
+| `web\index.html`, `web\styles.css` | Copied from `design\`. Only changes in index.html: absolute `/styles.css` and `/app.js`, and `<link rel="icon" href="data:,">` so the browser does not ask for `/favicon.ico` |
+| `web\app.js` | From `design\app.js`. The `DEMO` sample data (answers, numbers, runs, workbook, stills) is removed. Live: `GET /health` (status dot, model name; refreshed every 30 s and after an error or answer), `GET /workbook` (Data view), `POST /ask` read as server-sent events with `fetch` and a stream reader; Stop aborts the request, which makes the server cancel the model. New `query_started` handling: "Running query N…" shows exactly between `query_started` and that query's `step` event. Page-side error codes for things the server cannot send: `bad_request` (HTTP 422), `network`, `stream_ended`. "Sample data, not connected" footer always hidden. Seconds are the page's stopwatch from the click to each event (as on the old page) |
+| `web\style.css`, `web\assets\graduate*.png` | Removed (in Git history: cd7783a) |
+| `app\server.py` | One new event: `{"type": "query_started", "step": n, "query_no": q}`, sent just before each SQL query runs. Nothing else changed |
+| `tests\test_loop.py`, `tests\test_server.py` | `test_query_started_comes_right_before_each_query` (two queries: started 1, step 1, started 2, step 2); the API event-order test now expects `query_started` |
+| `tests\browser_check.py` | Rewritten for the new page's DOM; drives real busy, error, stop, timeout-banner and R states |
+| `PLAN.md` | "What the audience sees" describes the generic assistant and the two modes; step 4 build text (files, keys: 1/2/R ignored while typing, Alt+1/Alt+2 everywhere, F11 for Compare at 1280x720); step 5 R rule (same question, same mode, real saved runs only, else "No recorded run for this question"); "On stage": mode 1 after slide 12, mode 2 after slide 13 |
+| `README.md`, `CLAUDE.md`, `AGENTS.md` | Page description, `design\` rule, status row |
+
+Kept from the design, as Tarek asked: queries vs steps ("Ran 1 query", "2 steps": a step is a
+model call), the stricter R rule, and the key rules. Recorded runs: none are saved yet (step 5),
+so `DEMO.recorded` is empty and R shows "No recorded run for this question". It never plays
+sample data.
+
+### Checks
+
+```powershell
+.\.venv\Scripts\python.exe -B -m pytest -q -p no:cacheprovider
+```
+
+`271 passed, 1 warning in 103.15s` (the warning is Starlette's httpx deprecation notice).
+
+```powershell
+.\.venv\Scripts\python.exe -B -m app.server
+.\.venv\Scripts\python.exe -B tests\browser_check.py --browser edge
+.\.venv\Scripts\python.exe -B tests\browser_check.py --browser chrome
+```
+
+Both browsers headless, internet blocked (resolver maps every host to NOTFOUND except 127.0.0.1;
+dead proxy). The page is opened with `?cutoff=20` so the timeout banner shows at 20 s instead of
+120 s. Reports: `audit\step-4-screens\edge-report.json`, `chrome-report.json`.
+
+| | Edge 159.0.4402.55 | Chrome 158.0.8127.108 |
+| --- | --- | --- |
+| Requests not to 127.0.0.1 | 0 (only the check's own example.com probe: blocked) | 0 (same) |
+| Requests made | page, styles.css, app.js, /workbook, /health ×8, POST /ask ×6 | same, /health ×9 |
+| Console | only the blocked probe, the 409 (busy) and the 422 (error) responses | same |
+| Overflow at 1920x1080 (empty, both done, Compare, Data) and 1280x720 (chat, Compare, Data) | none | none |
+| Header | "Model ready", footer "qwen3.5:4b", sample note hidden | same |
+| Stop (real question, Stop after 4 s) | "Stopped · 4.2 s"; the next questions ran, so the server released the lock | "Stopped · 4.0 s" |
+| Busy (a second client holds `/ask`, then the page asks) | real 409 → toast "An answer is still running" | same |
+| Error (600-character question) | real 422 → "The question was not accepted…", code `bad_request`, Retry | same |
+| Timeout banner (cutoff 20 s, mode 1 run) | shown at 30 s | shown |
+| R during the run, no saved run | toast "No recorded run for this question", live run kept going | same |
+| Data view | demo_data.xlsx, 7 sheets | same |
+
+One real run per mode, asked by keyboard (key 1 or 2, type, Enter). Page numbers against the
+`done` record of the same run's log in `runs\`:
+
+| Run | Page: input / output / total / steps / queries / s | Server log | Match |
+| --- | --- | --- | --- |
+| Edge, mode 1 | 2,709 / 303 / 3,012 / 2 / 1 / 99.1 | 2709 / 303 / 3012 / 2 / 1 / 99.11 | yes |
+| Edge, mode 2 | 4,443 / 265 / 4,708 / 2 / 1 / 107.6 | 4443 / 265 / 4708 / 2 / 1 / 107.59 | yes |
+| Chrome, mode 1 | 2,709 / 303 / 3,012 / 2 / 1 / 114.2 | 2709 / 303 / 3012 / 2 / 1 / 114.14 | yes |
+| Chrome, mode 2 | 4,443 / 265 / 4,708 / 2 / 1 / 114.7 | 4443 / 265 / 4708 / 2 / 1 / 114.65 | yes |
+
+The Compare cards show the same totals, steps and seconds. Answers: mode 1 "17,115,692 …
+INV_HDR and RCPT … July 15 to October 14"; mode 2 "SAR 9.2M … July 1 to September 30, 2026 …
+invoices minus credit notes" (both the same as in the 20-run table).
+
+Not triggered for real: `ollama_down`, `model_missing`, `timeout` and `bad_tool_call`. They need
+Ollama stopped, the model removed, a stalled model or a malformed reply, and I did not stop or
+change the Ollama install. The server side of each is covered by the test suite (fake Ollama);
+the page shows them with the design's error bubble. At 30 s into the mode 1 run the label still
+said "No queries yet": the model had not asked for a query yet, which is what the server said.
+
+Screenshots (replacing the old ones in `audit\step-4-screens\`): per browser at 1920x1080
+`empty`, `stopped`, `busy`, `error`, `running-timeout-banner`, `r-no-recorded-run`, `lost-done`,
+`lost-queries-open`, `context-running`, `context-done`, `compare`, `data`; at 1280x720 `chat`,
+`compare`, `data`.

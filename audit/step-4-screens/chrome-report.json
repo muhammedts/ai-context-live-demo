@@ -1,0 +1,148 @@
+{
+  "browser": "chrome",
+  "version": "Chrome/158.0.8127.108",
+  "requests": [
+    "GET http://127.0.0.1:8765/?cutoff=20",
+    "GET http://127.0.0.1:8765/styles.css",
+    "GET http://127.0.0.1:8765/app.js",
+    "GET http://127.0.0.1:8765/health",
+    "GET http://127.0.0.1:8765/workbook",
+    "GET https://example.com/",
+    "POST http://127.0.0.1:8765/ask",
+    "POST http://127.0.0.1:8765/ask",
+    "POST http://127.0.0.1:8765/ask",
+    "POST http://127.0.0.1:8765/ask",
+    "POST http://127.0.0.1:8765/ask",
+    "GET http://127.0.0.1:8765/health",
+    "GET http://127.0.0.1:8765/health",
+    "GET http://127.0.0.1:8765/health",
+    "GET http://127.0.0.1:8765/health",
+    "POST http://127.0.0.1:8765/ask",
+    "GET http://127.0.0.1:8765/health",
+    "GET http://127.0.0.1:8765/health",
+    "GET http://127.0.0.1:8765/health",
+    "GET http://127.0.0.1:8765/health"
+  ],
+  "console": [
+    "log error: Failed to load resource: net::ERR_PROXY_CONNECTION_FAILED https://example.com/",
+    "log error: Failed to load resource: the server responded with a status of 409 (Conflict) http://127.0.0.1:8765/ask",
+    "log error: Failed to load resource: the server responded with a status of 422 (Unprocessable Entity) http://127.0.0.1:8765/ask"
+  ],
+  "overflow": {
+    "1920 empty": [],
+    "1920 lost done": [],
+    "1920 context done": [],
+    "1920 compare": [],
+    "1920 data": [],
+    "1280 chat": [],
+    "1280 compare": [],
+    "1280 data": []
+  },
+  "runs": {
+    "lost": {
+      "page": {
+        "answer": "The revenue for the last quarter (July 15, 2026 to October 14, 2026) was 17,115,692. This figure is calculated by summing the `AMT_LC` from both the `INV_HDR` and `RCPT` tables for all transactions within that period.",
+        "input": 2709,
+        "output": 303,
+        "total": 3012,
+        "steps": 2,
+        "queries": 1,
+        "page_seconds": 114.2,
+        "stats_line": "2,709 input · 303 output · 3,012 total tokens · 2 steps · 114.2 s",
+        "tool_label": "Ran 1 query",
+        "mode_tag": "Data only",
+        "compare": {
+          "total": 3012,
+          "steps": 2,
+          "seconds": 114.2
+        }
+      },
+      "server_log_done": {
+        "t": 1797161274.026,
+        "kind": "done",
+        "type": "done",
+        "mode": "lost",
+        "model": "qwen3.5:4b",
+        "answer": "The revenue for the last quarter (July 15, 2026 to October 14, 2026) was 17,115,692. This figure is calculated by summing the `AMT_LC` from both the `INV_HDR` and `RCPT` tables for all transactions within that period.",
+        "stop_reason": "answer",
+        "queries": 1,
+        "input": 2709,
+        "output": 303,
+        "total": 3012,
+        "cached": 2301,
+        "steps": 2,
+        "seconds": 114.14,
+        "log": "D:\\Cowork\\RC_events\\Modern Data Platforms Building an AI-Ready Data Foundation\\live-demo\\runs\\20261213-142559-876371-lost.jsonl"
+      },
+      "wall": 115.1
+    },
+    "context": {
+      "page": {
+        "answer": "Revenue for the last quarter (July 1, 2026 to September 30, 2026) was SAR 9.2M, calculated as total invoices minus credit notes in that period.",
+        "input": 4443,
+        "output": 265,
+        "total": 4708,
+        "steps": 2,
+        "queries": 1,
+        "page_seconds": 114.7,
+        "stats_line": "4,443 input · 265 output · 4,708 total tokens · 2 steps · 114.7 s",
+        "tool_label": "Ran 1 query",
+        "mode_tag": "Data + business glossary",
+        "compare": {
+          "total": 4708,
+          "steps": 2,
+          "seconds": 114.7
+        }
+      },
+      "server_log_done": {
+        "t": 1797161390.503,
+        "kind": "done",
+        "type": "done",
+        "mode": "context",
+        "model": "qwen3.5:4b",
+        "answer": "Revenue for the last quarter (July 1, 2026 to September 30, 2026) was SAR 9.2M, calculated as total invoices minus credit notes in that period.",
+        "stop_reason": "answer",
+        "queries": 1,
+        "input": 4443,
+        "output": 265,
+        "total": 4708,
+        "cached": 3172,
+        "steps": 2,
+        "seconds": 114.65,
+        "log": "D:\\Cowork\\RC_events\\Modern Data Platforms Building an AI-Ready Data Foundation\\live-demo\\runs\\20261213-142755-847770-context.jsonl"
+      },
+      "wall": 115.1
+    }
+  },
+  "states": {
+    "health": [
+      "ready",
+      "qwen3.5:4b",
+      true
+    ],
+    "stop": [
+      "stopped",
+      "Stopped · 4.0 s",
+      true
+    ],
+    "busy": [
+      false,
+      "An answer is still running"
+    ],
+    "error": "The question was not accepted: it is empty or longer than 500 characters.bad_requestRetry",
+    "timeout_banner_visible": true,
+    "tool_label_running": "No queries yet",
+    "r_without_saved_run": [
+      false,
+      "No recorded run for this question",
+      true
+    ],
+    "data_view": [
+      "demo_data.xlsx",
+      7,
+      "400 rows · data sheet: both modes can query it · the assistant can only read, never change"
+    ]
+  },
+  "internet_probe": "blocked: Failed to fetch",
+  "non_local_requests": []
+}

@@ -57,8 +57,9 @@ def test_full_event_stream_for_both_modes(client, mode):
     events = parse_sse(r.text)
     kinds = [e["type"] for e in events]
     assert kinds[0] == "start" and kinds[-1] == "done"
-    assert kinds == ["start", "tokens", "step"] + ["text"] * 4 + ["tokens", "done"]
-    step = events[2]
+    assert kinds == ["start", "tokens", "query_started", "step"] + ["text"] * 4 + ["tokens", "done"]
+    started, step = events[2], events[3]
+    assert started == {"type": "query_started", "step": 1, "query_no": 1}
     assert step["sql"] == SQL and step["summary"].startswith("Sum of AMT_LC from INV_HDR") and step["ok"]
     done = events[-1]
     assert done["mode"] == mode and done["answer"] == "SAR 10.0M in invoices"

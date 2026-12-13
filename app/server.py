@@ -20,7 +20,7 @@ against the raw fields.
 The API (bound to 127.0.0.1 only)
 ---------------------------------
 POST /ask      {"question": "...", "mode": "lost" | "context"} -> server-sent events:
-               start, text, step, tokens, done | error. A second question while one
+               start, text, tokens, query_started, step, done | error. A second question while one
                runs gets HTTP 409 with one "error" event (code "busy").
                If the client disconnects, the Ollama stream is closed at once.
 GET  /workbook every sheet of the workbook (data and context) for the workbook view
@@ -282,6 +282,8 @@ class Demo:
                         if cancel.is_set():
                             raise Cancelled()
                         queries += 1
+                        # Sent before the SQL runs, so the page can show "Running query N" exactly.
+                        yield {"type": "query_started", "step": step, "query_no": queries}
                         ev, tool_text = self._run_tool(call, step, queries)
                         log.write("tool", step=step, query_no=queries, event=ev, result=tool_text)
                         messages.append({"role": "tool", "tool_name": "run_sql", "content": tool_text})

@@ -43,5 +43,6 @@ powershell -ExecutionPolicy Bypass -File tests\parent_hashes.ps1 -Mode verify
 powershell -ExecutionPolicy Bypass -File tests\net_watch.ps1 -Out <csv> -Stop <file>   # log outbound connections
 ```
 
-Model runs need Ollama on `127.0.0.1:11434` with `qwen3.5:4b`; a warm Tab 2 answer takes about a
-minute on the presentation laptop.
+Model runs need Ollama on `127.0.0.1:11434` with `qwen3.5:4b`; a warm mode 2 answer takes 58–104 s
+on the presentation laptop. The page check is `tests\browser_check.py --browser edge` (also `chrome`)
+with `app.server` running; `design\` is the Claude Design reference and is not served.

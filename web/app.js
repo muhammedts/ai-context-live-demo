@@ -1,340 +1,839 @@
-// Live Graduate demo page. Plain JavaScript, no libraries, no requests except to this app on 127.0.0.1.
-// Every number shown comes from the server's events (tokens, steps) or from this page's own clock
-// (seconds from the click to the final event). Nothing is invented and nothing moves without an event.
-"use strict";
+/* AI Assistant: the live page. Plain JavaScript, no framework, no remote calls.
+ *
+ * Built from the Claude Design source in design\ (kept unchanged as the reference), wired to the
+ * local server on 127.0.0.1:
+ *   GET  /health    model name and status (header dot, footer)
+ *   GET  /workbook  every sheet, for the Data view
+ *   POST /ask       server-sent events: start, text, tokens, query_started, step, done | error
+ *
+ * 1. DEMO      settings and fixed texts only. No sample answers, no sample numbers.
+ * 2. player    replays a list of saved events on a timer (used by recorded runs, step 5)
+ * 3. view      builds and updates the page
+ * 4. control   ask / stop / retry / recorded run / modes / panels / keys
+ *
+ * Every number on the page comes from the server's events, except the seconds, which are the
+ * page's own stopwatch from the click to the final event. R replays only real saved runs of the
+ * same question in the same mode; there are none until step 5, so R says so.
+ */
+(function () {
+  'use strict';
 
-const QUESTIONS = [
-  "What was our revenue last quarter?",
-  "How much cash did we collect last quarter?",
-  "Which customer segment brought the most revenue last quarter?",
-];
-
-const TABS = {
-  lost: {
-    name: "New hire",
-    sub: "Gets the data sheets only",
-    pic: "/assets/graduate.png",
-    badge: [
-      ["Systems", "Which system holds the revenue?"],
-      ["Numbers", "Which amounts count, and which do not?"],
-      ["Meaning", "What does “revenue” mean here?"],
-      ["Access", "What may I see and use?"],
+  /* ======================================================================
+   * 1. SETTINGS AND FIXED TEXTS
+   * ==================================================================== */
+  var DEMO = {
+    config: {
+      model: '',                           // filled from GET /health
+      cutoffSeconds: 120,                  // config.yaml stage_cutoff_seconds: after this the timeout banner appears
+      replaySpeed: 1                       // recorded runs replay at their recorded speed (step 5)
+    },
+    health: { ok: false, ollama: false, pulled: false, loaded: false },
+    modes: [
+      { id: 'lost', label: 'Data only', key: '1' },
+      { id: 'context', label: 'Data + business glossary', key: '2' }
     ],
-  },
-  context: {
-    name: "Colleague",
-    sub: "Gets the data sheets plus the context sheets",
-    pic: "/assets/graduate_happy.png",
-    badge: [
-      ["Systems", "Billing: invoices, credit notes, bank receipts"],
-      ["Numbers", "Credit notes are subtracted; receipts are cash, not revenue"],
-      ["Meaning", "Revenue means net invoiced sales, by document date"],
-      ["Access", "Read-only queries on the workbook tables"],
+    questions: [
+      'What was our revenue last quarter?',
+      'How much cash did we collect last quarter?',
+      'Which customer segment brought the most revenue last quarter?'
     ],
-  },
-};
-
-const state = { active: "lost", running: null, panels: {}, last: { lost: null, context: null } };
-
-function el(tag, cls, text) {
-  const e = document.createElement(tag);
-  if (cls) e.className = cls;
-  if (text !== undefined) e.textContent = text;
-  return e;
-}
-
-function fmt(n) { return n === null || n === undefined ? "–" : Number(n).toLocaleString("en-US"); }
-
-// ------------------------------------------------------------ build the two panels from one template
-function buildPanels() {
-  const tpl = document.getElementById("panel-template");
-  const stage = document.getElementById("stage");
-  for (const mode of ["lost", "context"]) {
-    const t = TABS[mode];
-    const node = tpl.content.firstElementChild.cloneNode(true);
-    node.classList.add(mode);
-    node.id = "panel-" + mode;
-    node.setAttribute("aria-labelledby", "tab-" + mode);
-    node.querySelector(".who-pic").src = t.pic;
-    node.querySelector(".who-pic").alt = t.name;
-    node.querySelector(".who-name").textContent = t.name;
-    node.querySelector(".who-sub").textContent = t.sub;
-    const badge = node.querySelector(".badge");
-    for (const [k, v] of t.badge) {
-      const row = el("div");
-      row.append(el("dt", "", k), el("dd", "", v));
-      badge.append(row);
-    }
-    const presets = node.querySelector(".presets");
-    for (const q of QUESTIONS) {
-      const b = el("button", "preset", q);
-      b.type = "button";
-      b.addEventListener("click", () => { p.input.value = q; ask(mode); });
-      presets.append(b);
-    }
-    const p = {
-      node,
-      input: node.querySelector(".question"),
-      askBtn: node.querySelector(".ask-btn"),
-      answer: node.querySelector(".answer"),
-      error: node.querySelector(".error"),
-      runState: node.querySelector(".run-state"),
-      list: node.querySelector(".did-list"),
-      counters: Object.fromEntries([...node.querySelectorAll("[data-c]")].map((b) => [b.dataset.c, b])),
-    };
-    p.input.value = QUESTIONS[0];
-    node.querySelector(".ask").addEventListener("submit", (e) => { e.preventDefault(); ask(mode); });
-    resetPanel(p);
-    state.panels[mode] = p;
-    stage.append(node);
-  }
-}
-
-function resetPanel(p) {
-  p.answer.replaceChildren(el("span", "waiting", "Ask a question to start."));
-  p.error.hidden = true;
-  p.list.replaceChildren(el("li", "did-empty", "No queries yet."));
-  p.runState.textContent = "";
-  p.runState.className = "run-state";
-  setCounters(p, { input: 0, output: 0, total: 0, steps: 0 });
-  p.counters.seconds.textContent = "0.0";
-}
-
-function setCounters(p, c) {
-  for (const k of ["input", "output", "total", "steps"]) {
-    if (c[k] !== undefined) p.counters[k].textContent = fmt(c[k]);
-  }
-}
-
-function showTab(mode) {
-  state.active = mode;
-  for (const m of ["lost", "context"]) {
-    const on = m === mode;
-    document.getElementById("tab-" + m).setAttribute("aria-selected", String(on));
-    state.panels[m].node.hidden = !on;
-  }
-}
-
-function setBusyUI(busy) {
-  for (const p of Object.values(state.panels)) {
-    p.askBtn.disabled = busy;
-    p.node.querySelectorAll(".preset").forEach((b) => { b.disabled = busy; });
-  }
-}
-
-// ------------------------------------------------------------ one question: POST /ask, read server-sent events
-async function ask(mode) {
-  if (state.running) return;  // one question at a time (the server also refuses a second one)
-  const p = state.panels[mode];
-  const question = p.input.value.trim();
-  if (!question) { p.input.focus(); return; }
-  resetPanel(p);
-  p.list.replaceChildren();
-  state.running = mode;
-  setBusyUI(true);
-  p.runState.textContent = "Working…";
-  p.runState.className = "run-state running";
-  p.answer.replaceChildren(el("span", "waiting", "Waiting for the model…"));
-
-  const t0 = performance.now();
-  const timer = setInterval(() => { p.counters.seconds.textContent = ((performance.now() - t0) / 1000).toFixed(1); }, 100);
-  const run = { stepText: "", items: [], done: null, error: null, gotText: false };
-  try {
-    const resp = await fetch("/ask", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ question, mode }),
+    // one short plain sentence per server error code (the server's own message is the tooltip)
+    errors: {
+      ollama_down: 'The model is not running. Start it on this laptop, then retry.',
+      model_missing: 'The model is not installed on this laptop.',
+      bad_tool_call: 'The model sent a query request that could not be read.',
+      timeout: 'The model took too long, so the question was stopped.',
+      bad_request: 'The question was not accepted: it is empty or longer than 500 characters.',
+      network: 'The local app is not reachable. Is it still running?',
+      stream_ended: 'The connection to the local app ended before an answer arrived.',
+      fallback: 'Something went wrong on this laptop. Please retry.'
+    },
+    workbook: { file: '', sheets: [] },    // filled from GET /workbook
+    recorded: []                           // real saved runs R may replay: [{ mode, question, events }] (step 5)
+  };
+  /* ======================================================================
+   * 2. PLAYER. Replays events on timers. clock "real": the page's own
+   *    stopwatch is the time shown. clock "recorded": the run's recorded
+   *    time is shown.
+   * ==================================================================== */
+  function play(events, opts) {
+    var speed = opts.speed || 1;
+    var t0 = performance.now();
+    var end = events.length ? events[events.length - 1].at : 0;
+    function real() { return (performance.now() - t0) / 1000; }
+    var timers = events.map(function (item) {
+      return setTimeout(function () {
+        var ev = item.ev;
+        if (opts.clock === 'real' && typeof ev.seconds === 'number' && ev.type !== 'step') {
+          ev = Object.assign({}, ev, { seconds: real() });
+        }
+        opts.emit(ev);
+      }, (item.at / speed) * 1000);
     });
-    if (resp.status === 422) {
-      handle(p, run, { type: "error", code: "bad_request", message: "The question was not accepted (empty or longer than 500 characters)." });
+    return {
+      cancel: function () { timers.forEach(clearTimeout); },
+      seconds: function () { return opts.clock === 'recorded' ? Math.min(real() * speed, end) : real(); }
+    };
+  }
+
+  /* ======================================================================
+   * 3. VIEW
+   * ==================================================================== */
+  var SVG = 'http://www.w3.org/2000/svg';
+  function $(id) { return document.getElementById(id); }
+  function el(tag, cls, text) {
+    var n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text != null) n.textContent = text;
+    return n;
+  }
+  function icon(name, cls) {
+    var s = document.createElementNS(SVG, 'svg');
+    s.setAttribute('class', 'icon' + (cls ? ' ' + cls : ''));
+    s.setAttribute('aria-hidden', 'true');
+    var u = document.createElementNS(SVG, 'use');
+    u.setAttribute('href', '#i-' + name);
+    s.appendChild(u);
+    return s;
+  }
+  function fmt(n) { return Number(n).toLocaleString('en-US'); }
+  function modeLabel(id) {
+    var m = DEMO.modes.filter(function (x) { return x.id === id; })[0];
+    return m ? m.label : id;
+  }
+  function recordedPill() {
+    var p = el('span', 'recorded');
+    p.appendChild(icon('recorded'));
+    p.appendChild(document.createTextNode('Recorded run'));
+    return p;
+  }
+
+  var ui = {};
+  var state = {
+    mode: 'lost',
+    running: null,                       // the run in progress, or null
+    messages: [],                        // assistant runs and error bubbles, in order
+    last: { lost: null, context: null }, // last finished run per mode, for Compare
+    wide: { lost: false, context: false },
+    sheet: 0,
+    pinned: true,
+    cutoffTimer: null,
+    toastTimer: null,
+    dataOpener: null
+  };
+
+  function pin() { if (state.pinned) ui.scroll.scrollTop = ui.scroll.scrollHeight; }
+  function announce(text) { ui.live.textContent = ''; ui.live.textContent = text; }
+
+  /* ---- the result text the server sends: "COL | COL" then one line per row, notes in ( ) ---- */
+  function parseResult(text) {
+    if (!text) return null;
+    var lines = String(text).split('\n').filter(function (l) { return l.trim() !== ''; });
+    var notes = [];
+    while (lines.length && /^\(.*\)$/.test(lines[lines.length - 1].trim())) notes.unshift(lines.pop().trim());
+    if (!lines.length) return notes.length ? { columns: [], rows: [], notes: notes } : null;
+    var split = function (l) { return l.split(' | '); };
+    return { columns: split(lines[0]), rows: lines.slice(1).map(split), notes: notes };
+  }
+  function isNumeric(v) { return /^-?[\d,]+(\.\d+)?$/.test(String(v).trim()); }
+
+  function buildTable(columns, rows, cls, label) {
+    var table = el('table', 'grid' + (cls ? ' ' + cls : ''));
+    if (label) { var cap = el('caption', 'sr-only', label); table.appendChild(cap); }
+    var numeric = columns.map(function (_, c) {
+      return rows.length > 0 && rows.every(function (r) { return r[c] == null || r[c] === '' || isNumeric(r[c]); });
+    });
+    var thead = el('thead'), htr = el('tr');
+    columns.forEach(function (c, i) {
+      var th = el('th', numeric[i] ? 'num' : '', c);
+      th.scope = 'col';
+      htr.appendChild(th);
+    });
+    thead.appendChild(htr); table.appendChild(thead);
+    var tbody = el('tbody');
+    rows.forEach(function (r) {
+      var tr = el('tr');
+      columns.forEach(function (_, i) { tr.appendChild(el('td', numeric[i] ? 'num' : '', r[i] == null ? '' : r[i])); });
+      tbody.appendChild(tr);
+    });
+    table.appendChild(tbody);
+    var wrap = el('div', 'table-wrap');
+    wrap.appendChild(table);
+    return wrap;
+  }
+
+  /* ---- user message ---- */
+  function addUser(text) {
+    ui.empty.hidden = true;
+    var n = el('div', 'msg msg--user', text);
+    ui.thread.appendChild(n);
+    return n;
+  }
+
+  /* ---- assistant message ---- */
+  function createRun(question, mode, recorded) {
+    var m = {
+      kind: 'run', question: question, mode: mode, recorded: !!recorded,
+      status: 'running', steps: [], textByStep: {}, answer: '', tokens: null, modelSteps: 0, seconds: 0,
+      toolOpen: true, source: null, timer: null
+    };
+    m.userNode = addUser(question);
+    var art = el('article', 'msg msg--bot');
+    var tags = el('div', 'msg__tags');
+    var tag = el('span', 'tag', modeLabel(mode));
+    tag.dataset.mode = mode;
+    tags.appendChild(tag);
+    if (m.recorded) tags.appendChild(recordedPill());
+    art.appendChild(tags);
+
+    var tool = el('div', 'tool');
+    var head = el('button', 'tool__head');
+    head.type = 'button';
+    head.appendChild(icon('chevron', 'chev'));
+    head.appendChild(icon('db', 'icon--db'));
+    var label = el('span', 'tool__label');
+    var dot = el('span', 'live-dot');
+    dot.setAttribute('aria-hidden', 'true');
+    head.appendChild(label); head.appendChild(dot);
+    head.appendChild(el('span', 'tool__hint', 'read-only SQL'));
+    var list = el('ol', 'tool__list');
+    head.addEventListener('click', function () { m.toolOpen = !m.toolOpen; renderTool(m); });
+    tool.appendChild(head); tool.appendChild(list);
+    art.appendChild(tool);
+
+    var answer = el('div', 'answer');
+    var answerText = el('span');
+    var cursor = el('span', 'cursor');
+    cursor.setAttribute('aria-hidden', 'true');
+    answer.appendChild(answerText); answer.appendChild(cursor);
+    art.appendChild(answer);
+    var stats = el('div', 'stats');
+    art.appendChild(stats);
+
+    m.node = art; m.tool = tool; m.toolHead = head; m.toolLabel = label; m.liveDot = dot; m.list = list;
+    m.answerText = answerText; m.cursor = cursor; m.stats = stats; m.pendingRow = null;
+    ui.thread.appendChild(art);
+    state.messages.push(m);
+    renderRun(m);
+    updateRecordedBadge();
+    return m;
+  }
+
+  function stepRow(n, summary, pillClass, pillText) {
+    var li = el('li', 'step');
+    var head = el('button', 'step__head');
+    head.type = 'button';
+    head.appendChild(el('span', 'step__num', String(n)));
+    head.appendChild(el('span', 'step__summary', summary));
+    head.appendChild(el('span', 'pill ' + pillClass, pillText));
+    li.appendChild(head);
+    return { li: li, head: head };
+  }
+
+  function addStep(m, ev) {
+    var n = m.steps.length + 1;
+    var row = stepRow(n, ev.summary || 'Query ' + n, ev.ok ? 'pill--ran' : 'pill--failed', ev.ok ? 'ran' : 'failed');
+    row.head.appendChild(icon('chevron', 'chev step__chev'));
+    row.head.setAttribute('aria-expanded', 'false');
+    var body = el('div', 'step__body');
+    body.hidden = true;
+    if (ev.sql) body.appendChild(el('pre', 'sql', ev.sql));
+    if (!ev.ok) {
+      var err = el('div', 'step__error');
+      err.appendChild(icon('alert'));
+      var line = el('span');
+      line.appendChild(document.createTextNode('Query failed: '));
+      line.appendChild(el('code', '', ev.error || 'no details'));
+      line.appendChild(document.createTextNode(' · the run continued'));
+      err.appendChild(line);
+      body.appendChild(err);
     } else {
-      await readEvents(resp, (ev) => handle(p, run, ev));
-      if (!run.done && !run.error) {
-        handle(p, run, { type: "error", code: "stream_ended", message: "The connection to the app ended before an answer arrived." });
+      var res = parseResult(ev.result);
+      if (res && res.columns.length) {
+        body.appendChild(buildTable(res.columns, res.rows.slice(0, 10), '', 'Result of query ' + n));
+        var notes = res.notes.slice();
+        if (res.rows.length > 10) notes.unshift('First 10 rows shown');
+        if (notes.length) body.appendChild(el('div', 'step__note', notes.join(' ')));
+      } else if (res) {
+        body.appendChild(el('div', 'step__note', res.notes.join(' ')));
       }
     }
-  } catch (err) {
-    handle(p, run, { type: "error", code: "network", message: "The local app is not reachable. Is it still running? (" + err.message + ")" });
-  } finally {
-    clearInterval(timer);
-    const seconds = (performance.now() - t0) / 1000;
-    p.counters.seconds.textContent = seconds.toFixed(1);
-    state.running = null;
-    setBusyUI(false);
-    p.runState.className = "run-state";
-    if (run.done) {
-      p.runState.textContent = run.done.stop_reason === "step_limit" ? "Stopped at the step limit" : "Done";
-      p.runState.title = "Server time " + run.done.seconds + " s";
-      state.last[mode] = { answer: run.done.answer, total: run.done.total, steps: run.done.steps, seconds };
-      updateCompare(mode);
-    } else if (run.error) {
-      p.runState.textContent = run.error.code === "busy" ? "Busy" : "Stopped";
+    row.head.addEventListener('click', function () {
+      body.hidden = !body.hidden;
+      row.head.setAttribute('aria-expanded', String(!body.hidden));
+    });
+    row.li.appendChild(body);
+    var step = { ok: !!ev.ok, li: row.li, head: row.head, body: body };
+    m.steps.push(step);
+    if (m.pendingRow) m.list.insertBefore(row.li, m.pendingRow); else m.list.appendChild(row.li);
+    return step;
+  }
+
+  // True between the server's query_started event and the step event with that query's result.
+  function queryPending(m) {
+    return m.status === 'running' && m.queryRunning != null;
+  }
+
+  function renderTool(m) {
+    var n = m.steps.length, running = m.status === 'running', pending = queryPending(m);
+    var failed = m.steps.filter(function (s) { return !s.ok; }).length;
+    m.tool.hidden = n === 0 && !running;                 // shown for the whole run, so nothing jumps
+    m.toolLabel.textContent = pending ? 'Running query ' + m.queryRunning + '…'
+      : n === 0 ? 'No queries yet'
+      : 'Ran ' + n + (n === 1 ? ' query' : ' queries') + (failed ? ' · ' + failed + ' failed' : '');
+    m.liveDot.hidden = !running;
+    m.toolHead.setAttribute('aria-expanded', String(m.toolOpen));
+    m.list.hidden = !m.toolOpen;
+    if (running && !m.pendingRow) {
+      var row = stepRow(n + 1, 'Working on the next step…', 'pill--running', 'running');
+      row.head.disabled = true;
+      m.pendingRow = row.li;
+      m.list.appendChild(row.li);
+    } else if (running) {
+      m.pendingRow.querySelector('.step__num').textContent = String(n + 1);
+    } else if (m.pendingRow) {
+      m.pendingRow.remove();
+      m.pendingRow = null;
     }
   }
-}
 
-async function readEvents(resp, onEvent) {
-  const reader = resp.body.getReader();
-  const decoder = new TextDecoder();
-  let buf = "";
-  for (;;) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    buf += decoder.decode(value, { stream: true }).replace(/\r\n/g, "\n");
-    let i;
-    while ((i = buf.indexOf("\n\n")) >= 0) {
-      const block = buf.slice(0, i);
-      buf = buf.slice(i + 2);
-      const data = block.split("\n").filter((l) => l.startsWith("data: ")).map((l) => l.slice(6)).join("\n");
-      if (data) onEvent(JSON.parse(data));
-    }
+  function currentText(m) {
+    if (m.status === 'done') return m.answer;
+    var best = '';                                       // words of the latest step that has any
+    Object.keys(m.textByStep).map(Number).sort(function (x, y) { return x - y; }).forEach(function (k) {
+      if (String(m.textByStep[k]).trim()) best = m.textByStep[k];
+    });
+    return best;
   }
-}
-
-function handle(p, run, ev) {
-  switch (ev.type) {
-    case "start":
-      break;
-    case "text":
-      if (!run.gotText) { p.answer.replaceChildren(); run.gotText = true; }
-      run.stepText += ev.text;
-      p.answer.textContent = run.stepText;
-      break;
-    case "step":
-      addStep(p, run, ev);
-      run.stepText = "";
-      run.gotText = false;
-      p.answer.replaceChildren(el("span", "waiting", "Waiting for the model…"));
-      break;
-    case "tokens":
-      setCounters(p, ev);
-      break;
-    case "done":
-      run.done = ev;
-      setCounters(p, ev);
-      p.answer.textContent = ev.answer || "(The model gave no answer text.)";
-      break;
-    case "error":
-      run.error = ev;
-      setCounters(p, ev);
-      p.error.textContent = ev.code === "busy"
-        ? "Another question is still running. Wait for it to finish, then ask again."
-        : "Stopped: " + ev.message;
-      p.error.hidden = false;
-      if (!run.gotText) p.answer.replaceChildren();
-      break;
+  function renderAnswer(m) {
+    m.answerText.textContent = currentText(m);
+    m.answerText.classList.toggle('answer--none', !!m.noAnswer);
+    m.cursor.hidden = m.status !== 'running';
   }
-}
-
-function addStep(p, run, ev) {
-  if (p.list.querySelector(".did-empty")) p.list.replaceChildren();
-  const li = el("li", "did-item");
-  const line = el("div", "did-line");
-  line.append(el("span", "did-n", "#" + ev.query_no), el("span", "did-summary", ev.summary));
-  const status = el("span", "did-status " + (ev.ok ? "ok" : "bad"), ev.ok ? "ran" : (ev.summary === "Query refused" ? "refused" : "failed"));
-  line.append(status);
-  const detail = el("div", "did-detail");
-  detail.hidden = true;
-  if (run.stepText.trim()) detail.append(el("div", "", "The AI wrote: " + run.stepText.trim()));
-  if (ev.sql) { detail.append(el("div", "", "SQL:")); detail.append(el("pre", "", ev.sql)); }
-  detail.append(el("div", "", ev.ok ? "Result:" : "Error:"));
-  detail.append(el("pre", "", ev.ok ? ev.result : ev.error));
-  line.addEventListener("click", () => { detail.hidden = !detail.hidden; });
-  li.append(line, detail);
-  p.list.append(li);
-  p.list.scrollTop = p.list.scrollHeight;
-}
-
-function updateCompare(mode) {
-  const card = document.getElementById("cmp-" + mode);
-  const r = state.last[mode];
-  card.querySelector('[data-k="answer"]').textContent = r.answer || "(no answer text)";
-  card.querySelector('[data-k="answer"]').title = r.answer || "";
-  card.querySelector('[data-k="total"]').textContent = fmt(r.total);
-  card.querySelector('[data-k="steps"]').textContent = fmt(r.steps);
-  card.querySelector('[data-k="seconds"]').textContent = r.seconds.toFixed(1);
-}
-
-// ------------------------------------------------------------ workbook view (GET /workbook)
-let workbook = null;
-async function openWorkbook() {
-  document.getElementById("workbook").hidden = false;
-  if (!workbook) {
-    try {
-      workbook = await (await fetch("/workbook")).json();
-    } catch (err) {
-      document.getElementById("wb-note").textContent = "Could not load the workbook: " + err.message;
-      return;
+  function renderStats(m) {
+    var parts = [];
+    if (m.status === 'stopped') parts.push('Stopped');
+    if (m.tokens && m.tokens.total) {
+      parts.push(fmt(m.tokens.input) + ' input', fmt(m.tokens.output) + ' output', fmt(m.tokens.total) + ' total tokens');
     }
-    document.getElementById("wb-title").textContent = "The workbook: " + workbook.file;
-    const bar = document.getElementById("wb-sheets");
-    workbook.sheets.forEach((s, i) => {
-      const b = el("button", "wb-sheet" + (s.kind === "context" ? " context" : ""), s.name);
-      b.type = "button";
-      b.addEventListener("click", () => showSheet(i));
-      bar.append(b);
+    if (m.modelSteps) parts.push(m.modelSteps + (m.modelSteps === 1 ? ' step' : ' steps'));
+    parts.push(m.seconds.toFixed(1) + ' s');
+    m.stats.textContent = parts.join(' · ');
+  }
+  function renderRun(m) { renderTool(m); renderAnswer(m); renderStats(m); pin(); }
+
+  /* ---- error bubble ---- */
+  function addError(m, ev) {
+    var wrap = el('div', 'msg msg--bot');
+    var tags = el('div', 'msg__tags');
+    var tag = el('span', 'tag', modeLabel(m.mode));
+    tag.dataset.mode = m.mode;
+    tags.appendChild(tag);
+    wrap.appendChild(tags);
+    var box = el('div', 'msg--error');
+    box.setAttribute('role', 'alert');
+    box.appendChild(icon('alert'));
+    var text = el('div', 'msg--error__text');
+    var sentence = DEMO.errors[ev.code] || DEMO.errors.fallback;
+    text.appendChild(el('div', 'msg--error__line', sentence));
+    var code = el('div', 'msg--error__code', ev.code || 'error');
+    if (ev.message) code.title = ev.message;
+    text.appendChild(code);
+    box.appendChild(text);
+    var retry = el('button', 'btn btn--retry');
+    retry.type = 'button';
+    retry.appendChild(icon('retry'));
+    retry.appendChild(document.createTextNode('Retry'));
+    var record = { kind: 'error', node: wrap, userNode: m.userNode, question: m.question, mode: m.mode };
+    retry.addEventListener('click', function () {
+      if (state.running) { toast('An answer is still running'); return; }
+      removeMessage(record);
+      ask(record.question, { mode: record.mode });
+    });
+    box.appendChild(retry);
+    wrap.appendChild(box);
+    m.node.replaceWith(wrap);
+    state.messages[state.messages.indexOf(m)] = record;
+    updateRecordedBadge();
+    pin();                                               // role="alert" announces the sentence
+    return record;
+  }
+
+  function removeMessage(rec) {
+    if (rec.node) rec.node.remove();
+    if (rec.userNode) rec.userNode.remove();
+    var i = state.messages.indexOf(rec);
+    if (i >= 0) state.messages.splice(i, 1);
+    ui.empty.hidden = state.messages.length > 0;
+    updateRecordedBadge();
+  }
+
+  /* ---- header pieces ---- */
+  function updateRecordedBadge() {
+    var last = state.messages[state.messages.length - 1];
+    var on = !!(last && last.kind === 'run' && last.recorded);
+    ui.recordedBadge.hidden = !on;
+    ui.top.classList.toggle('top--recorded', on);
+  }
+  function setHealth(h) {
+    DEMO.health = h || {};
+    var s = h && h.ok ? 'ready' : (h && h.ollama && h.pulled ? 'loading' : 'offline');
+    ui.status.dataset.state = s;
+    ui.statusText.textContent = s;                       // the markup supplies the word "Model"
+    if (h && h.model) { DEMO.config.model = h.model; ui.modelName.textContent = h.model; }
+    ui.status.title = (h && h.message) || '';
+  }
+  function setMode(id) {
+    state.mode = id;
+    Array.prototype.forEach.call(ui.modeSwitch.querySelectorAll('.seg__btn'), function (b) {
+      b.setAttribute('aria-pressed', String(b.dataset.mode === id));
     });
   }
-  showSheet(0);
-}
-
-function showSheet(i) {
-  const s = workbook.sheets[i];
-  document.querySelectorAll(".wb-sheet").forEach((b, j) => b.classList.toggle("active", i === j));
-  document.getElementById("wb-note").textContent = s.kind === "context"
-    ? `Context sheet: only the Colleague tab gets this. ${s.rows.length} rows.`
-    : `Data sheet: both tabs get its table name, columns and 3 sample rows, and can query it. ${s.rows.length} rows.`;
-  const table = document.getElementById("wb-table");
-  const head = el("tr");
-  s.columns.forEach((c) => head.append(el("th", "", c)));
-  const thead = el("thead");
-  thead.append(head);
-  const tbody = el("tbody");
-  for (const r of s.rows) {
-    const tr = el("tr");
-    r.forEach((v) => tr.append(el("td", "", v)));
-    tbody.append(tr);
+  function setComposer() {
+    var busy = !!state.running;
+    if (busy && document.activeElement === ui.question) ui.question.blur();   // so 1, 2 and R work during a run
+    ui.question.disabled = busy;
+    ui.question.placeholder = busy ? 'An answer is running…' : 'Ask about invoices, credit notes, bank receipts or customers';
+    ui.sendBtn.hidden = busy;
+    ui.stopBtn.hidden = !busy;
+    ui.composerBox.classList.toggle('composer__box--busy', busy);
   }
-  table.replaceChildren(thead, tbody);
-}
-
-function closeWorkbook() { document.getElementById("workbook").hidden = true; }
-
-// ------------------------------------------------------------ footer: model name and status (GET /health)
-async function health() {
-  const dot = document.getElementById("health-dot");
-  const text = document.getElementById("health-text");
-  try {
-    const h = await (await fetch("/health")).json();
-    dot.className = "status-dot " + (h.ok ? "ok" : "bad");
-    text.textContent = `Model: ${h.model} (open source, local Ollama) · ${h.ok ? "ready" : h.message}`;
-  } catch (err) {
-    dot.className = "status-dot bad";
-    text.textContent = "The local app is not reachable.";
+  function toast(text, sticky) {
+    ui.toastText.textContent = text;
+    ui.toast.hidden = false;
+    announce(text);
+    clearTimeout(state.toastTimer);
+    if (!sticky) state.toastTimer = setTimeout(function () { ui.toast.hidden = true; }, 2600);
   }
-}
-
-// ------------------------------------------------------------ keyboard: 1 and 2 switch tabs, Enter asks
-document.addEventListener("keydown", (e) => {
-  const modal = !document.getElementById("workbook").hidden;
-  if (e.key === "Escape" && modal) { closeWorkbook(); return; }
-  if (modal || e.ctrlKey || e.altKey || e.metaKey) return;
-  const typing = document.activeElement && document.activeElement.classList.contains("question");
-  if (!typing && (e.key === "1" || e.key === "2")) {
-    e.preventDefault();
-    showTab(e.key === "1" ? "lost" : "context");
-  } else if (!typing && e.key === "Enter" && !(document.activeElement instanceof HTMLButtonElement)) {
-    e.preventDefault();
-    ask(state.active);
+  function syncSample() { ui.sampleNote.hidden = true; }   // live page: never sample data
+  function setTheme(name) {
+    document.documentElement.dataset.theme = name;
+    ui.themeBtn.setAttribute('aria-label', name === 'dark' ? 'Switch to light theme' : 'Switch to dark theme');
   }
-});
 
-document.querySelectorAll(".tab").forEach((b) => b.addEventListener("click", () => showTab(b.dataset.tab)));
-document.getElementById("show-workbook").addEventListener("click", openWorkbook);
-document.getElementById("wb-close").addEventListener("click", closeWorkbook);
-document.getElementById("workbook").addEventListener("click", (e) => { if (e.target.id === "workbook") closeWorkbook(); });
+  /* ---- Compare ---- */
+  function renderCompare() {
+    ui.cards.textContent = '';
+    var top = Math.max(1, state.last.lost ? state.last.lost.total : 0, state.last.context ? state.last.context.total : 0);
+    DEMO.modes.forEach(function (mode) {
+      var r = state.last[mode.id];
+      var card = el('section', 'card');
+      card.dataset.mode = mode.id;
+      var head = el('div', 'card__head');
+      var sw = el('span', 'card__swatch');
+      sw.setAttribute('aria-hidden', 'true');
+      head.appendChild(sw);
+      head.appendChild(el('h3', '', mode.label));
+      if (r && r.recorded) head.appendChild(recordedPill());
+      card.appendChild(head);
+      if (!r) {
+        card.appendChild(el('div', 'card__empty', 'No run yet in this mode'));
+        ui.cards.appendChild(card);
+        return;
+      }
+      card.appendChild(el('div', 'card__question', r.question));
+      var ans = el('div', 'card__answer', r.answer);
+      var more = el('button', 'card__more');
+      more.type = 'button';
+      function sync() {
+        var wide = state.wide[mode.id];
+        ans.classList.toggle('card__answer--clamped', !wide);
+        more.textContent = wide ? 'Show less' : 'Show full answer';
+        more.setAttribute('aria-expanded', String(wide));
+      }
+      more.addEventListener('click', function () { state.wide[mode.id] = !state.wide[mode.id]; sync(); });
+      sync();
+      card.appendChild(ans); card.appendChild(more);
+      var nums = el('div', 'card__nums');
+      [[fmt(r.total), 'total tokens'], [String(r.steps), r.steps === 1 ? 'step' : 'steps'], [r.seconds.toFixed(1), 'seconds']].forEach(function (p) {
+        var b = el('div', 'num-block');
+        b.appendChild(el('span', 'num-block__value', p[0]));
+        b.appendChild(el('span', 'num-block__label', p[1]));
+        nums.appendChild(b);
+      });
+      card.appendChild(nums);
+      var bar = el('div', 'bar');
+      bar.setAttribute('role', 'img');
+      bar.setAttribute('aria-label', fmt(r.total) + ' total tokens');
+      var fill = el('div', 'bar__fill');
+      fill.style.width = (100 * r.total / top).toFixed(1) + '%';
+      bar.appendChild(fill);
+      card.appendChild(bar);
+      ui.cards.appendChild(card);
+      // hide the toggle when the whole answer already fits in three lines
+      if (!ui.compare.hidden && !state.wide[mode.id]) more.hidden = ans.scrollHeight <= ans.clientHeight + 2;
+    });
+  }
+  function setCompare(open) {
+    ui.compare.hidden = !open;
+    ui.compareBtn.setAttribute('aria-pressed', String(open));
+    if (open) renderCompare();
+    pin();
+  }
 
-buildPanels();
-showTab("lost");
-health();
-setInterval(health, 30000);
+  /* ---- Data view ---- */
+  function renderSheet() {
+    var sheets = DEMO.workbook.sheets || [];
+    if (state.sheet >= sheets.length) state.sheet = 0;
+    ui.dataFile.textContent = DEMO.workbook.file || '';
+    ui.sheetTabs.textContent = '';
+    sheets.forEach(function (sh, i) {
+      var tab = el('button', 'tab', sh.name);
+      tab.type = 'button';
+      tab.setAttribute('role', 'tab');
+      tab.id = 'tab-' + i;
+      tab.setAttribute('aria-selected', String(i === state.sheet));
+      tab.setAttribute('aria-controls', 'sheetPanel');
+      tab.tabIndex = i === state.sheet ? 0 : -1;
+      if (sh.kind === 'context') tab.appendChild(el('span', 'tab__kind', 'glossary'));
+      tab.addEventListener('click', function () { state.sheet = i; renderSheet(); $('tab-' + i).focus(); });
+      ui.sheetTabs.appendChild(tab);
+    });
+    ui.sheetPanel.textContent = '';
+    if (state.sheetShown !== state.sheet) { ui.sheetPanel.scrollTop = 0; ui.sheetPanel.scrollLeft = 0; state.sheetShown = state.sheet; }
+    var sh = sheets[state.sheet];
+    if (!sh) { ui.sheetFoot.textContent = 'No sheets to show'; return; }
+    ui.sheetPanel.setAttribute('aria-labelledby', 'tab-' + state.sheet);
+    var wrap = buildTable(sh.columns, sh.rows, 'grid--sheet', 'Sheet ' + sh.name);
+    wrap.className = '';
+    ui.sheetPanel.appendChild(wrap);
+    ui.sheetFoot.textContent = sh.rows.length + (sh.rows.length === 1 ? ' row' : ' rows') +
+      (sh.kind === 'context' ? ' · glossary sheet: only "Data + business glossary" receives it' : ' · data sheet: both modes can query it') +
+      ' · the assistant can only read, never change';
+  }
+  function setData(open) {
+    if (open === !ui.dataOverlay.hidden) return;
+    ui.dataOverlay.hidden = !open;
+    if (open) {
+      state.dataOpener = document.activeElement;
+      renderSheet();
+      ui.dataClose.focus();
+    } else if (state.dataOpener && state.dataOpener.focus) {
+      state.dataOpener.focus();
+    }
+  }
+
+  /* ======================================================================
+   * 4. CONTROL
+   * ==================================================================== */
+  // One entry point for every server event of a run.
+  function handleEvent(m, ev) {
+    if (!m || m.status !== 'running') return;
+    switch (ev.type) {
+      case 'start':
+        if (ev.model) ui.modelName.textContent = ev.model;
+        break;
+      case 'text':
+        m.textByStep[ev.step] = (m.textByStep[ev.step] || '') + ev.text;
+        renderTool(m); renderAnswer(m);
+        break;
+      case 'tokens':
+        m.tokens = { input: ev.input, output: ev.output, total: ev.total, cached: ev.cached };
+        m.modelSteps = ev.steps;
+        if (m.source) m.seconds = m.source.seconds();            // the page's stopwatch, as everywhere
+        renderTool(m); renderStats(m);
+        break;
+      case 'query_started':
+        m.queryRunning = ev.query_no;
+        renderTool(m);
+        break;
+      case 'step':
+        m.queryRunning = null;
+        addStep(m, ev);
+        renderTool(m);
+        break;
+      case 'done':
+        finish(m, ev);
+        return;
+      case 'error':
+        if (ev.code === 'busy') { endRun(m); m.status = 'replaced'; removeMessage(m); toast('An answer is still running'); return; }
+        if (ev.code === 'cancelled') { markStopped(m); return; }
+        endRun(m);
+        if (ev.code === 'ollama_down' || ev.code === 'model_missing') refreshHealth();
+        addError(m, ev);
+        return;
+    }
+    pin();
+  }
+
+  function endRun(m) {
+    if (m.source) m.source.cancel();
+    clearInterval(m.timer);
+    clearTimeout(state.cutoffTimer);
+    ui.banner.hidden = true;
+    if (state.running === m) state.running = null;
+    setComposer();
+  }
+
+  function finish(m, ev) {
+    m.status = 'done';
+    m.answer = String(ev.answer || '').trim();
+    m.noAnswer = !m.answer;
+    if (m.noAnswer) m.answer = 'The model returned no answer.';
+    m.tokens = { input: ev.input, output: ev.output, total: ev.total, cached: ev.cached };
+    m.modelSteps = ev.steps;
+    m.seconds = m.source ? m.source.seconds() : m.seconds;     // page stopwatch: click to the done event
+    m.serverSeconds = ev.seconds;
+    m.toolOpen = false;
+    endRun(m);
+    if (ui.status.dataset.state !== 'ready') refreshHealth();   // an answer arrived: ask the server again
+    state.last[m.mode] = { question: m.question, answer: m.answer, total: ev.total || 0, steps: ev.steps || 0, seconds: m.seconds, recorded: m.recorded };
+    renderRun(m);
+    if (!ui.compare.hidden) renderCompare();
+    announce('Answer ready');
+  }
+
+  function markStopped(m) {
+    m.status = 'stopped';
+    endRun(m);
+    renderRun(m);
+  }
+
+  function startTimer(m) {
+    m.timer = setInterval(function () {
+      if (m.status !== 'running' || !m.source) return;
+      m.seconds = m.source.seconds();
+      renderStats(m);
+    }, 100);
+  }
+
+  // A recorded run (step 5): its saved real events replayed at the recorded speed.
+  function startRecorded(m, events) {
+    return play(events, { speed: DEMO.config.replaySpeed, clock: 'recorded', emit: function (ev) { handleEvent(m, ev); } });
+  }
+
+  // A live run: POST /ask and read the server-sent events. Returns { cancel, seconds }:
+  // cancel aborts the request (the server then stops the model), seconds is the page's stopwatch.
+  function startLive(m) {
+    var t0 = performance.now();
+    var controller = new AbortController();
+    var emit = function (ev) { handleEvent(m, ev); };
+    var source = {
+      cancel: function () { controller.abort(); },
+      seconds: function () { return (performance.now() - t0) / 1000; }
+    };
+    fetch('/ask', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ question: m.question, mode: m.mode }),
+      signal: controller.signal
+    }).then(function (resp) {
+      if (resp.status === 422) {
+        emit({ type: 'error', code: 'bad_request', message: 'HTTP 422 from /ask' });
+        return null;
+      }
+      return readEvents(resp, emit);
+    }).then(function () {
+      if (m.status === 'running') emit({ type: 'error', code: 'stream_ended', message: 'the event stream ended without a final event' });
+    }).catch(function (err) {
+      if (controller.signal.aborted) return;            // Stop, a busy reply or a recorded run took over
+      emit({ type: 'error', code: 'network', message: String(err && err.message || err) });
+    });
+    return source;
+  }
+
+  function readEvents(resp, onEvent) {
+    var reader = resp.body.getReader();
+    var decoder = new TextDecoder();
+    var buf = '';
+    function pump() {
+      return reader.read().then(function (r) {
+        if (r.done) return;
+        buf += decoder.decode(r.value, { stream: true }).replace(/\r\n/g, '\n');
+        var i;
+        while ((i = buf.indexOf('\n\n')) >= 0) {
+          var block = buf.slice(0, i);
+          buf = buf.slice(i + 2);
+          var data = block.split('\n').filter(function (l) { return l.indexOf('data: ') === 0; })
+            .map(function (l) { return l.slice(6); }).join('\n');
+          if (data) onEvent(JSON.parse(data));
+        }
+        return pump();
+      });
+    }
+    return pump();
+  }
+
+  function refreshHealth() {
+    return fetch('/health').then(function (r) { return r.json(); })
+      .then(setHealth)
+      .catch(function () { setHealth({ ok: false, ollama: false, pulled: false, loaded: false, message: 'The local app is not reachable.' }); });
+  }
+  function loadWorkbook() {
+    return fetch('/workbook').then(function (r) { return r.json(); })
+      .then(function (w) { DEMO.workbook = w; if (!ui.dataOverlay.hidden) renderSheet(); })
+      .catch(function () { ui.sheetFoot.textContent = 'Could not load the workbook from the local app.'; });
+  }
+
+  function ask(text, opts) {
+    var question = (text || '').trim();
+    if (!question) return;
+    if (state.running) { toast('An answer is still running'); return; }
+    var mode = (opts && opts.mode) || state.mode;
+    state.pinned = true;
+    var m = createRun(question, mode, false);
+    state.running = m;
+    ui.question.value = '';
+    autoGrow();
+    setComposer();
+    m.source = startLive(m);
+    startTimer(m);
+    clearTimeout(state.cutoffTimer);
+    state.cutoffTimer = setTimeout(function () {
+      if (state.running !== m) return;
+      ui.banner.hidden = false;
+      announce('Taking longer than usual. Press R to play the recorded run.');
+    }, DEMO.config.cutoffSeconds * 1000);
+  }
+
+  function stop() {
+    if (state.running) markStopped(state.running);
+  }
+
+  function sameQuestion(a, b) {
+    var norm = function (q) { return String(q || '').trim().replace(/\s+/g, ' ').toLowerCase(); };
+    return norm(a) === norm(b);
+  }
+  // What R would replace: the run in progress, or the last message when it is an error or a stopped run.
+  function recordedTarget() {
+    if (state.running) return state.running.recorded ? null : state.running;
+    var last = state.messages[state.messages.length - 1];
+    if (last && (last.kind === 'error' || (last.kind === 'run' && last.status === 'stopped' && !last.recorded))) return last;
+    return null;
+  }
+  // R: replace that message with the saved run for the same question in the same mode.
+  function playRecorded() {
+    var target = recordedTarget();
+    if (!target) return;
+    var rec = (DEMO.recorded || []).filter(function (r) {
+      return r.mode === target.mode && sameQuestion(r.question, target.question);
+    })[0];
+    if (!rec) { toast('No recorded run for this question'); return; }
+    if (target.kind === 'run') { endRun(target); target.status = 'replaced'; }
+    removeMessage(target);
+    state.pinned = true;
+    var m = createRun(rec.question, rec.mode, true);
+    state.running = m;
+    setComposer();
+    m.source = startRecorded(m, rec.events);
+    startTimer(m);
+  }
+
+  function autoGrow() {
+    var q = ui.question;
+    q.style.height = 'auto';
+    q.style.height = q.scrollHeight + 'px';
+  }
+
+  function isTyping(t) {
+    return !!t && !t.disabled && (t.tagName === 'TEXTAREA' || t.tagName === 'INPUT' || t.isContentEditable);
+  }
+
+  function onKey(e) {
+    var dataOpen = !ui.dataOverlay.hidden;
+    if (e.key === 'Escape') {
+      if (dataOpen) { setData(false); e.preventDefault(); }
+      else if (!ui.compare.hidden) { setCompare(false); e.preventDefault(); }
+      return;
+    }
+    if (dataOpen) {
+      if (e.key === 'Tab') trapTab(e);
+      if ((e.key === 'ArrowRight' || e.key === 'ArrowLeft') && e.target.getAttribute && e.target.getAttribute('role') === 'tab') {
+        var n = DEMO.workbook.sheets.length;
+        state.sheet = (state.sheet + (e.key === 'ArrowRight' ? 1 : n - 1)) % n;
+        renderSheet();
+        $('tab-' + state.sheet).focus();
+        e.preventDefault();
+      }
+      return;
+    }
+    if (e.ctrlKey || e.metaKey) return;
+    // Alt+1 / Alt+2 switch mode from anywhere; plain 1, 2 and R only when not typing.
+    if (!e.altKey && isTyping(e.target)) return;
+    if (e.key === '1' || e.key === '2') {
+      setMode(DEMO.modes[Number(e.key) - 1].id);
+      e.preventDefault();
+    } else if (!e.altKey && (e.key === 'r' || e.key === 'R') && recordedTarget()) {
+      playRecorded();
+      e.preventDefault();
+    } else if (!e.altKey && e.key.length === 1 && e.target === document.body && !ui.question.disabled) {
+      ui.question.focus();                               // start typing anywhere: the key lands in the composer
+    }
+  }
+
+  function trapTab(e) {
+    var items = ui.dataDialog.querySelectorAll('button:not([disabled]), [tabindex="0"]');
+    if (!items.length) return;
+    var first = items[0], lastItem = items[items.length - 1];
+    if (!ui.dataDialog.contains(document.activeElement)) { first.focus(); e.preventDefault(); }
+    else if (e.shiftKey && document.activeElement === first) { lastItem.focus(); e.preventDefault(); }
+    else if (!e.shiftKey && document.activeElement === lastItem) { first.focus(); e.preventDefault(); }
+  }
+
+  /* ======================================================================
+   * Start
+   * ==================================================================== */
+  function init() {
+    ['top', 'recordedBadge', 'modeSwitch', 'status', 'statusText', 'compareBtn', 'dataBtn', 'themeBtn', 'scroll', 'thread',
+      'empty', 'chips', 'toast', 'toastText', 'composer', 'composerBox', 'question', 'sendBtn', 'stopBtn', 'modelName',
+      'sampleNote', 'compare', 'compareClose', 'cards', 'dataOverlay', 'dataDialog', 'dataFile', 'dataClose', 'sheetTabs',
+      'sheetPanel', 'sheetFoot', 'live', 'playRecordedBtn'].forEach(function (id) { ui[id] = $(id); });
+    ui.banner = $('timeoutBanner');
+
+    var params = new URLSearchParams(location.search);
+    if (params.get('theme') === 'dark') setTheme('dark');
+    if (Number(params.get('cutoff')) > 0) DEMO.config.cutoffSeconds = Number(params.get('cutoff'));
+
+    ui.modelName.textContent = 'Local model';
+    syncSample();
+    setHealth(DEMO.health);
+    setMode(params.get('mode') === 'context' ? 'context' : 'lost');
+    refreshHealth();
+    setInterval(refreshHealth, 30000);
+    loadWorkbook();
+
+    DEMO.questions.forEach(function (q) {
+      var chip = el('button', 'chip', q);
+      chip.type = 'button';
+      chip.addEventListener('click', function () { ask(q); });
+      ui.chips.appendChild(chip);
+    });
+
+    ui.modeSwitch.addEventListener('click', function (e) {
+      var b = e.target.closest('.seg__btn');
+      if (b) setMode(b.dataset.mode);
+    });
+    ui.compareBtn.addEventListener('click', function () { setCompare(ui.compare.hidden); });
+    ui.compareClose.addEventListener('click', function () { setCompare(false); ui.compareBtn.focus(); });
+    ui.dataBtn.addEventListener('click', function () { setData(true); });
+    ui.dataClose.addEventListener('click', function () { setData(false); });
+    ui.dataOverlay.addEventListener('mousedown', function (e) { if (e.target === ui.dataOverlay) setData(false); });
+    ui.themeBtn.addEventListener('click', function () {
+      setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
+    });
+    ui.playRecordedBtn.addEventListener('click', playRecorded);
+    ui.stopBtn.addEventListener('click', stop);
+    ui.composer.addEventListener('submit', function (e) { e.preventDefault(); ask(ui.question.value); });
+    ui.question.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); ask(ui.question.value); }
+    });
+    ui.question.addEventListener('input', autoGrow);
+    ui.scroll.addEventListener('scroll', function () {
+      state.pinned = ui.scroll.scrollHeight - ui.scroll.scrollTop - ui.scroll.clientHeight < 80;
+    });
+    document.addEventListener('keydown', onKey);
+
+    setComposer();
+    pin();
+  }
+
+  // Hooks: step 5 hands real saved runs to setRecorded; checks read state.
+  window.AssistantUI = {
+    DEMO: DEMO,
+    state: state,
+    setRecorded: function (list) { DEMO.recorded = list || []; },   // [{ mode, question, events }] from real saved runs only
+    playRecorded: playRecorded
+  };
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
+})();

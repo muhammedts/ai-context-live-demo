@@ -26,8 +26,11 @@ Credential Manager. Every change outside `live-demo\` is listed in `audit\change
   SQL dialect help with placeholder names only, never business meaning or workbook column names
   (`tests\test_loop.py` guards this).
 - **Never print or store secrets.** GitHub credentials live in Git Credential Manager only.
-- **Stop only processes you started.** Other sessions may work on this laptop (for example in
-  `design\`); leave their files and servers alone and don't commit them unless asked.
+- **Stop only processes you started.** Other sessions may work on this laptop; leave their files
+  and servers alone and don't commit them unless asked.
+- **`design\` is the Claude Design reference.** Never edit it. The live page is `web\`, built from
+  it: no sample data there, every number comes from the server's events (seconds: the page's own
+  stopwatch). R replays only real saved runs of the same question in the same mode.
 - Don't change system-wide settings, permissions or ACLs.
 
 ## Workflow: one step at a time
