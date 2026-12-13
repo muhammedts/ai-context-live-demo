@@ -25,14 +25,14 @@ def main(paths: list[str]) -> None:
             groups[(c[1], c[2])].append(c)
     print("| Question | Mode | Correct | Median total tokens | Median new tokens | Median seconds | Median steps |")
     print("|---|---|---|---|---|---|---|")
-    for (q, mode), rs in sorted(groups.items(), key=lambda kv: (["revenue", "cash", "segment"].index(kv[0][0]), kv[0][1])):
+    for (q, mode), rs in sorted(groups.items(), key=lambda kv: (["revenue", "cash", "segment", "credit"].index(kv[0][0]), kv[0][1])):
         ok = sum("PASS" in r[7] for r in rs)
         done = [r for r in rs if not r[3].startswith("ERROR")]
 
         def med(i):
             vals = [float(r[i]) for r in done if r[i] not in ("", "None")]
             return f"{statistics.median(vals):,.0f}" if i != 15 else f"{statistics.median(vals):.1f}"
-        label = "1 Data only" if mode == "lost" else "2 Data + semantic layer"
+        label = "1 Data only" if mode == "lost" else "2 Data + Context"
         print(f"| {q} | {label} | {ok} of {len(rs)} | {med(14)} | {med(13)} | {med(15)} | {med(8)} |")
 
 

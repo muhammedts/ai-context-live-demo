@@ -9,7 +9,7 @@ The same small open-source model runs on the presenter's laptop and answers the 
 | Mode | The model receives | What happens (measured, not scripted) |
 | --- | --- | --- |
 | 1 · Data only (`lost`) | The data sheets only: cryptic tables and codes (`INV_HDR`, `AMT_LC`, `DOC_DT`) | It guesses: a wrong period, a wrong measure, a wrong number |
-| 2 · Data + business glossary (`context`) | The **semantic layer** in place of the raw schema: every real table and column with its meaning, the metrics (revenue = invoices minus credit notes, each by its own date; cash = receipts by value date), the rules. Built from the workbook's `ctx_` sheets; no sample rows, no figures | SAR 9.2M in net invoiced sales for July to September 2026, invoices minus credit notes, with fewer tokens and in less time |
+| 2 · Data + Context (`context`) | The **semantic layer** in place of the raw schema: every real table and column with its meaning, the metrics (revenue = invoices minus credit notes, each by its own date; cash = receipts by value date), the rules. Built from the workbook's `ctx_` sheets; no sample rows, no figures | SAR 9.2M in net invoiced sales for July to September 2026, invoices minus credit notes, with fewer tokens and in less time |
 
 Everything else is identical: model, prompt template, tool, step limit, settings, workbook data. Mode 1 receives the raw schema with sample rows; mode 2 receives the semantic layer built from the ctx_ sheets in its place (Tarek's decision of 13 December 2026). Nothing is hard-coded and every number comes from the model's own SQL. The model
 queries the workbook with read-only SQL. The page looks like any AI chat tool: a mode switch in
@@ -55,16 +55,21 @@ prompt cache) + output tokens; total tokens stays input + output.
 
 | Question | Mode | Correct | Median total tokens | Median new tokens | Median seconds |
 | --- | --- | --- | --- | --- | --- |
-| Revenue | 2 · Data + semantic layer | **10 of 10** | 2,841 | 391 | 41.9 |
+| Revenue | 2 · Data + Context | **10 of 10** | 2,841 | 391 | 41.9 |
 | Revenue | 1 · Data only | 0 of 10 | 2,961 | 511 | 54.3 |
-| Cash collected | 2 · Data + semantic layer | **3 of 3** | 2,726 | 272 | 29.2 |
+| Cash collected | 2 · Data + Context | **3 of 3** | 2,726 | 272 | 29.2 |
 | Cash collected | 1 · Data only | 0 of 3 | 2,739 | 285 | 30.0 |
-| Top segment | 2 · Data + semantic layer | 0 of 3 | 2,976 | 520 | 49.2 |
+| Top segment | 2 · Data + Context | 0 of 3 | 2,976 | 520 | 49.2 |
 | Top segment | 1 · Data only | 0 of 3 | 3,079 | 623 | 54.6 |
+| Credit notes (preset since 13 Dec) | 2 · Data + Context | **3 of 3** | 2,910 | 454 | 50.9 |
+| Credit notes | 1 · Data only | 0 of 3 | 2,838 | 382 | 39.3 |
 
-Mode 2 is now cheaper and faster than mode 1 on every question, and correct on revenue and cash.
-The 4B model gets the segment question wrong in both modes (it writes one company-wide total
-for every segment); that preset is to be replaced (decision pending). Mode 1 still answers
+Mode 2 is correct on revenue, cash and credit notes, and mode 1 on none. Mode 2 is cheaper and
+faster on revenue and cash; on the credit-notes question it used 72 more tokens and 12 s more
+(median) than mode 1, as measured. The 4B model gets the segment question wrong in both modes (it
+writes one company-wide total for every segment), so Tarek replaced that preset with "How much did
+credit notes reduce revenue last quarter?" on 13 December 2026 (`audit\semantic-runs-credit.md`;
+mode 1 answers 684,508 for October 2025 to March 2026). Mode 1 still answers
 17,115,692 or similar for revenue (invoices plus receipts, 15 July to 14 October).
 
 Earlier measurements (glossary appended to the raw schema, before 13 December afternoon):

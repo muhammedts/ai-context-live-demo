@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from score import SCORERS, score_cash, score_segment  # noqa: E402
+from score import SCORERS, score_cash, score_credit, score_segment  # noqa: E402
 
 
 @pytest.mark.parametrize("answer", [
@@ -60,5 +60,30 @@ def test_segment_wrong_answers_fail(answer):
     assert not score_segment(answer)["passed"]
 
 
+@pytest.mark.parametrize("answer", [
+    "Credit notes reduced revenue by SAR 0.8M in the last quarter (July 1 to September 30, 2026): the total of "
+    "credit notes by their document date.",
+    "In Q3 2026 credit notes took SAR 800,000 off revenue: invoices of SAR 10.0M became SAR 9.2M of revenue.",
+    "Credit notes dated 2026-07-01 to 2026-09-30 reduced revenue by 0.8 million SAR.",
+])
+def test_credit_correct_answers_pass(answer):
+    s = score_credit(answer)
+    assert s["passed"], s["reasons"]
+
+
+@pytest.mark.parametrize("answer", [
+    "Credit notes reduced revenue by SAR 0.9M in Q3 2026.",
+    "Credit notes reduced revenue by SAR 0.8M between July 15 and October 14, 2026.",
+    "Credit notes reduced revenue by SAR 0.8M in Q3 2026, and receipts by SAR 7.6M.",
+    "Revenue was reduced by SAR 0.8M in Q3 2026 by bank receipts.",
+    "Credit notes reduced revenue by SAR 0.8M in Q3 2025.",
+])
+def test_credit_wrong_answers_fail(answer):
+    assert not score_credit(answer)["passed"]
+
+
 def test_every_preset_question_has_a_scorer():
-    assert len(SCORERS) == 3
+    import re
+    presets = re.findall(r"'([^']+\?)'", open(Path(__file__).resolve().parents[1] / "web" / "app.js",
+                                               encoding="utf-8").read().split("questions", 1)[1][:600])
+    assert presets and all(q in SCORERS for q in presets), presets

@@ -887,3 +887,27 @@ any state; 0 non-local requests (the internet probe was blocked); page numbers e
 for both modes; the stats line shows "2,684 input · 277 output · 2,961 total tokens · 511 new (not
 from cache) · 2 steps · 66.5 s" (mode 1). Screens and report: `audit\step-4-screens\edge-*`.
 Full suite: `424 passed`.
+
+### Credit-notes preset and the "Data + Context" label (13 December 2026, Tarek)
+
+- Tarek replaced the segment preset with "How much did credit notes reduce revenue last quarter?"
+  (`web\app.js`). New strict scorer `score_credit` in `tests\score.py` (SAR 0.8M = 800,000; Q3 2026;
+  credit notes as the source; invoices 10.0M and revenue 9.2M allowed only as explanation; any other
+  money figure, receipts/cash as the source, or another period fails), 9 tests in
+  `tests\test_score_other.py`, and a test that every preset in the page has a scorer. The segment
+  scorer and its failing runs stay as evidence.
+- Measured, 3 runs per mode (`audit\semantic-runs-credit.md`, all 6 logs pass `check_run_logs.py`):
+
+| Question | Mode | Correct | Median total tokens | Median new tokens | Median seconds | Median steps |
+|---|---|---|---|---|---|---|
+| credit | 2 Data + Context | 3 of 3 | 2,910 | 454 | 50.9 | 2 |
+| credit | 1 Data only | 0 of 3 | 2,838 | 382 | 39.3 | 2 |
+
+  Mode 2: "800,000 SAR (0.8 million SAR) … July 1, 2026 to September 30, 2026 … credit note date
+  within Q3 2026". Mode 1: "684,508 … October 1, 2025 to March 1, 2026". Here mode 2 used more
+  tokens and time than mode 1; reported as measured.
+- Tarek asked for the mode 2 label "Data + Context" (not "Data + business glossary" or "Data +
+  semantic layer") wherever the audience sees it: the mode switch, message tags, Compare card,
+  banners and recorded-run labels all take it from the one mode list in `web\app.js`; the Data view
+  marks ctx_ sheets "context". README and PLAN wording follow. Internal code names (`context`,
+  `semantic_text`) stay.

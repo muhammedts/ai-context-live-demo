@@ -30,12 +30,12 @@
     health: { ok: false, ollama: false, pulled: false, loaded: false },
     modes: [
       { id: 'lost', label: 'Data only', key: '1' },
-      { id: 'context', label: 'Data + business glossary', key: '2' }
+      { id: 'context', label: 'Data + Context', key: '2' }
     ],
     questions: [
       'What was our revenue last quarter?',
       'How much cash did we collect last quarter?',
-      'Which customer segment brought the most revenue last quarter?'
+      'How much did credit notes reduce revenue last quarter?'
     ],
     // one short plain sentence per server error code (the server's own message is the tooltip)
     errors: {
@@ -489,7 +489,7 @@
       tab.setAttribute('aria-selected', String(i === state.sheet));
       tab.setAttribute('aria-controls', 'sheetPanel');
       tab.tabIndex = i === state.sheet ? 0 : -1;
-      if (sh.kind === 'context') tab.appendChild(el('span', 'tab__kind', 'glossary'));
+      if (sh.kind === 'context') tab.appendChild(el('span', 'tab__kind', 'context'));
       tab.addEventListener('click', function () { state.sheet = i; renderSheet(); $('tab-' + i).focus(); });
       ui.sheetTabs.appendChild(tab);
     });
@@ -502,7 +502,7 @@
     wrap.className = '';
     ui.sheetPanel.appendChild(wrap);
     ui.sheetFoot.textContent = sh.rows.length + (sh.rows.length === 1 ? ' row' : ' rows') +
-      (sh.kind === 'context' ? ' · glossary sheet: only "Data + business glossary" receives it' : ' · data sheet: both modes can query it') +
+      (sh.kind === 'context' ? ' · context sheet: only "Data + Context" receives it' : ' · data sheet: both modes can query it') +
       ' · the assistant can only read, never change';
   }
   function setData(open) {

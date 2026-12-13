@@ -443,9 +443,45 @@ def score_segment(answer: str) -> dict:
     return {"figure": not f, "period": not p, "calculation": not c, "passed": not (f or p or c), "reasons": f + p + c}
 
 
+CREDIT_VALUE = 800_000
+CREDIT_CONTEXT = {10_000_000, 9_200_000}   # invoices and revenue, allowed only to explain the reduction
+CREDIT_SOURCE = re.compile(r"\bcredit[\s-]*notes?\b")
+
+
+def score_credit(answer: str) -> dict:
+    """"How much did credit notes reduce revenue last quarter?": SAR 0.8M (800,000), the credit
+    notes dated (by their own document date) in Q3 2026. Invoices 10.0M and revenue 9.2M may be
+    named to explain it; any other money figure fails, and so do receipts, cash or payments used
+    as the source (unless clearly excluded)."""
+    t = normalize(answer)
+    f, c = [], []
+    money = [a for a in amounts(t) if a[0] >= 100_000]
+    hits = [a for a in money if a[0] == CREDIT_VALUE]
+    if not hits:
+        f.append("figure: SAR 0.8M is not stated")
+    elif any(NOT_ACTUAL.search(t[max(0, s - 45):e + 30]) for _, s, e in hits):
+        f.append("figure: 0.8M is labelled as a forecast/target/estimate")
+    others = {a[0] for a in money} - {CREDIT_VALUE} - CREDIT_CONTEXT
+    if others:
+        f.append("figure: competing figure(s) " + ", ".join(f"{v:,}" for v in sorted(others)))
+    if not CREDIT_SOURCE.search(t):
+        c.append("calculation: credit notes are not named as the source")
+    for m in WRONG_BASE.finditer(t):
+        before = t[max(0, m.start() - 40):m.start()]
+        if ADDED_BEFORE.search(before) or not (EXCLUDED_BEFORE.search(before)
+                                                or EXCLUDED_AFTER.search(t[m.end():m.end() + 40])):
+            c.append(f"calculation: uses {m.group(0)!r}, which is not credit notes")
+            break
+    if ADDS_CREDITS.search(t):
+        c.append("calculation: says credit notes add to revenue")
+    p = check_period(t)
+    return {"figure": not f, "period": not p, "calculation": not c, "passed": not (f or p or c), "reasons": f + p + c}
+
+
 SCORERS = {"What was our revenue last quarter?": score,
            "How much cash did we collect last quarter?": score_cash,
-           "Which customer segment brought the most revenue last quarter?": score_segment}
+           "Which customer segment brought the most revenue last quarter?": score_segment,   # replaced preset
+           "How much did credit notes reduce revenue last quarter?": score_credit}
 
 
 if __name__ == "__main__":
