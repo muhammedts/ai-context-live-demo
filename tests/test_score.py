@@ -141,6 +141,86 @@ def test_audit2_more_added_bases_fail(answer):
     assert not s["calculation"] and not s["passed"], s
 
 
+# ---- the steps 2-4 re-audit: a right "Q3 2026" label next to a wrong numeric date range
+
+def test_reaudit_slash_range_inside_the_quarter_fails():
+    s = score("Revenue for Q3 2026 (07/15/2026 to 09/29/2026) was SAR 9.2M: invoices minus credit notes.")
+    assert not s["period"] and not s["passed"], s
+
+
+def test_reaudit_slash_range_through_october_1_inclusive_fails():
+    s = score("Revenue for Q3 2026 (07/01/2026 through 10/01/2026 inclusive) was SAR 9.2M: invoices minus credit notes.")
+    assert not s["period"] and not s["passed"], s
+
+
+# A generated grid: the same answer with its period written in many date formats. Only the
+# real quarter (1 July to 30 September 2026, or to 1 October exclusive) may pass.
+def _fmt(fmt: str, m: int, d: int) -> str:
+    names = {6: ("June", "Jun"), 7: ("July", "Jul"), 9: ("September", "Sep"), 10: ("October", "Oct"), 8: ("August", "Aug")}
+    ordinal = lambda n: f"{n}{'th' if 10 <= n % 100 <= 20 else {1: 'st', 2: 'nd', 3: 'rd'}.get(n % 10, 'th')}"
+    return {"iso": f"2026-{m:02d}-{d:02d}", "ymd/": f"2026/{m:02d}/{d:02d}", "mdy/": f"{m:02d}/{d:02d}/2026",
+            "dmy/": f"{d:02d}/{m:02d}/2026", "dmy.": f"{d:02d}.{m:02d}.2026", "dmy-": f"{d}-{m}-2026",
+            "mdy-short": f"{m}/{d}/26", "long": f"{names[m][0]} {d}, 2026", "abbr": f"{names[m][1]} {d} 2026",
+            "ordinal": f"{ordinal(d)} of {names[m][0]} 2026", "day-month": f"{d} {names[m][1]} 2026"}[fmt]
+
+
+FORMATS = ["iso", "ymd/", "mdy/", "dmy/", "dmy.", "dmy-", "mdy-short", "long", "abbr", "ordinal", "day-month"]
+
+
+def _answer(period: str) -> str:
+    return f"Revenue for Q3 2026 ({period}) was SAR 9.2M: invoices minus credit notes."
+
+
+@pytest.mark.parametrize("fmt", FORMATS)
+def test_grid_the_real_quarter_passes_in_every_format(fmt):
+    s = score(_answer(f"{_fmt(fmt, 7, 1)} to {_fmt(fmt, 9, 30)}"))
+    assert s["passed"], (fmt, s["reasons"])
+
+
+@pytest.mark.parametrize("fmt", FORMATS)
+@pytest.mark.parametrize("start, end, words", [
+    ((7, 15), (9, 29), "to"),                 # shorter window
+    ((7, 1), (9, 15), "to"),                  # ends early
+    ((6, 30), (9, 30), "to"),                 # starts in June
+    ((7, 1), (10, 1), "through"),             # 1 October counted
+    ((7, 1), (10, 1), "to"),                  # 1 October, not marked exclusive
+    ((8, 1), (9, 30), "to"),                  # starts in August
+])
+def test_grid_wrong_windows_fail_in_every_format(fmt, start, end, words):
+    s = score(_answer(f"{_fmt(fmt, *start)} {words} {_fmt(fmt, *end)}"))
+    assert not s["period"] and not s["passed"], (fmt, start, end, s)
+
+
+@pytest.mark.parametrize("period", [
+    "07/01/2026 to 10/01/2026",               # both dates ambiguous: July 1 or 7 January, 1 October or 10 January
+    "01/07/2026 - 01/10/2026",
+    "07.01.2026 to 08.01.2026",
+])
+def test_ambiguous_numeric_dates_without_proof_of_order_fail(period):
+    s = score(_answer(period))
+    assert not s["period"] and not s["passed"], s
+
+
+@pytest.mark.parametrize("period", [
+    "July 15-31, 2026",                       # day range: the end is read too
+    "15 to 30 September 2026",                # day range: the start is read too
+    "July 1-15 and September 2026",
+])
+def test_day_ranges_are_read_at_both_ends(period):
+    s = score(_answer(period))
+    assert not s["period"] and not s["passed"], s
+
+
+@pytest.mark.parametrize("period", [
+    "07/01/2026 up to but not including 10/01/2026, i.e. through 09/30/2026",   # 09/30 proves month/day
+    "01.07.2026 to 30.09.2026",
+    "from 1 July 2026, before 1 October 2026",
+])
+def test_unambiguous_or_exclusive_numeric_quarters_pass(period):
+    s = score(_answer(period))
+    assert s["passed"], s["reasons"]
+
+
 # ---- more adversarial cases of the same kinds
 
 @pytest.mark.parametrize("answer", [
