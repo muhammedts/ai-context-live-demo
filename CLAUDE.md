@@ -54,6 +54,7 @@ powershell -ExecutionPolicy Bypass -File tests\parent_hashes.ps1 -Mode verify   
 .\.venv\Scripts\python.exe -B tests\step2_runs.py --pairs 10              # 20 alternating live runs
 .\.venv\Scripts\python.exe -B tests\check_run_logs.py runs\*.jsonl        # token sums vs raw Ollama fields
 .\.venv\Scripts\python.exe -B tests\browser_check.py --browser edge       # page check (also: chrome)
+powershell -ExecutionPolicy Bypass -File tests\net_check.ps1               # suite + outbound connections by process
 ```
 
 `parent_hashes.ps1 -Mode verify` compares with the **newest** `audit\baseline-YYYY-MM-DD.txt`

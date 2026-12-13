@@ -303,6 +303,8 @@ def main() -> int:
             def at30_lost():
                 cdp.shot(out / f"{tag}-1920x1080-running-timeout-banner.png")
                 report["states"]["timeout_banner_visible"] = cdp.js("!document.getElementById('timeoutBanner').hidden")
+                # With no saved run for this question and mode, the banner must not offer one (audit 2-3-4).
+                report["states"]["timeout_banner"] = cdp.js("(() => { const b = document.getElementById('timeoutBanner'); const btn = document.getElementById('playRecordedBtn'); return {text: b.innerText.trim(), replay_offered: btn.offsetParent !== null || document.getElementById('bannerReplay').offsetParent !== null, recorded_runs_known: AssistantUI.DEMO.recorded.length, live: document.getElementById('live').textContent}; })()")
                 report["states"]["tool_label_running"] = cdp.js("AssistantUI.state.running && AssistantUI.state.running.toolLabel.textContent")
                 cdp.js("document.activeElement && document.activeElement.blur()")
                 cdp.key("r", "KeyR", 82, "r")

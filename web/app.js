@@ -687,8 +687,12 @@
     clearTimeout(state.cutoffTimer);
     state.cutoffTimer = setTimeout(function () {
       if (state.running !== m) return;
+      // Offer the recording only when a real saved run exists for this question in this mode.
+      var canReplay = !!findRecorded(m.mode, m.question);
+      ui.bannerReplay.hidden = !canReplay;
+      ui.playRecordedBtn.hidden = !canReplay;
       ui.banner.hidden = false;
-      announce('Taking longer than usual. Press R to play the recorded run.');
+      announce(canReplay ? 'Taking longer than usual. Press R to play the recorded run.' : 'Taking longer than usual.');
     }, DEMO.config.cutoffSeconds * 1000);
   }
 
@@ -699,6 +703,12 @@
   function sameQuestion(a, b) {
     var norm = function (q) { return String(q || '').trim().replace(/\s+/g, ' ').toLowerCase(); };
     return norm(a) === norm(b);
+  }
+  // The newest saved run for this question in this mode, or undefined.
+  function findRecorded(mode, question) {
+    return (DEMO.recorded || []).filter(function (r) {
+      return r.mode === mode && sameQuestion(r.question, question);
+    })[0];
   }
   // What R would replace: the run in progress, or the last message when it is an error or a stopped run.
   function recordedTarget() {
@@ -711,9 +721,7 @@
   function playRecorded() {
     var target = recordedTarget();
     if (!target) return;
-    var rec = (DEMO.recorded || []).filter(function (r) {
-      return r.mode === target.mode && sameQuestion(r.question, target.question);
-    })[0];
+    var rec = findRecorded(target.mode, target.question);
     if (!rec) { toast('No recorded run for this question'); return; }
     // Ending the live run aborts its request; the server then cancels the model (step 5).
     if (target.kind === 'run') { endRun(target); target.status = 'replaced'; }
@@ -807,6 +815,7 @@
       'sampleNote', 'compare', 'compareClose', 'cards', 'dataOverlay', 'dataDialog', 'dataFile', 'dataClose', 'sheetTabs',
       'sheetPanel', 'sheetFoot', 'live', 'playRecordedBtn'].forEach(function (id) { ui[id] = $(id); });
     ui.banner = $('timeoutBanner');
+    ui.bannerReplay = $('bannerReplay');
 
     var params = new URLSearchParams(location.search);
     if (params.get('theme') === 'dark') setTheme('dark');

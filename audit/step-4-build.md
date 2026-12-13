@@ -276,3 +276,37 @@ Screenshots (replacing the old ones in `audit\step-4-screens\`): per browser at 
 `empty`, `stopped`, `busy`, `error`, `running-timeout-banner`, `r-no-recorded-run`, `lost-done`,
 `lost-queries-open`, `context-running`, `context-done`, `compare`, `data`; at 1280x720 `chat`,
 `compare`, `data`.
+## Fixes (audit 2-3-4)
+
+Codex audited the rebuilt page at 1fb5f0f ([audit/step-2-3-4-audit.md](step-2-3-4-audit.md)): step 4
+**FAIL** on one finding, plus a release check.
+
+| # | Finding | Decision | Why / what I changed |
+| --- | --- | --- | --- |
+| 1 | The timeout banner and its screen-reader announcement tell the presenter to press R and show "Play recorded run" although no saved run exists | **ACCEPT** | It promised something that is not there. `web\index.html`: the R sentence is its own span (`#bannerReplay`). `web\app.js`: when the cutoff passes, the page looks for a saved run of the same question in the same mode (`findRecorded`, the same rule R uses). Only when one exists does the banner show "· press R to play the recorded run" and the button, and announce it; otherwise it says "Taking longer than usual" and nothing more. R itself is unchanged ("No recorded run for this question"). |
+| 2 | Release check: Edge and Chrome with the real model and Wi-Fi and Ethernet off are unverified | ACCEPT (Tarek at the laptop) | Browser-level blocking is what I can do without switching adapters off. The adapters-off run is a checklist for Tarek in step 5 (`audit\step-5-build.md`, "Network-off check"). |
+
+`tests\browser_check.py` now records the banner when it shows and asserts nothing advertises a replay:
+
+```powershell
+.\.venv\Scripts\python.exe -B tests\browser_check.py --browser edge
+```
+
+Edge 159, internet blocked, real model (this run overlapped with the full test suite, so mode 1 was
+slower than usual):
+
+| Check | Result |
+| --- | --- |
+| Requests not to 127.0.0.1 | 0 (the check's own example.com probe: blocked) |
+| Timeout banner (cutoff 20 s, no saved run) | text "Taking longer than usual", replay offered: **false**, announcement "Taking longer than usual." |
+| R with no saved run | toast "No recorded run for this question", live run kept going |
+| Overflow, 1920x1080 and 1280x720 | none |
+| Mode 1 page / log | 2,709 / 303 / 3,012 / 2 steps / 1 query / 124.2 s; log 2709 / 303 / 3012 / 2 / 1 / 123.87 s |
+| Mode 2 page / log | 4,443 / 265 / 4,708 / 2 steps / 1 query / 107.9 s; log 4443 / 265 / 4708 / 2 / 1 / 107.88 s |
+
+The Edge screenshots in `audit\step-4-screens\` are from this run (the timeout screenshot now shows
+the banner without a replay offer). The Chrome screenshots are from the earlier run and still show
+the old banner text.
+
+Timing margin: the slowest context run in the browser checks is 114.65 s (Chrome), 5.35 s under the
+120 s cutoff; step 6 decides.
