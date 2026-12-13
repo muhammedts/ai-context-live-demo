@@ -1,5 +1,7 @@
 # Step 4 build notes: web page
 
+> **Step 4 passed audit** (Codex re-audit at 339bbfb, 13 December 2026): [audit/step-2-4-reaudit.md](step-2-4-reaudit.md). The adapters-off run with the real model is a step 5 check.
+
 > **Superseded page (13 December 2026, afternoon).** Tarek asked for a generic AI assistant
 > instead of the New hire / Colleague tabs. The page below was replaced by the Claude Design page;
 > see "Rebuild: generic AI assistant wired to the server" at the end. The old page and its pictures

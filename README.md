@@ -41,7 +41,7 @@ Claude Code builds each step; Codex audits it independently (see "How this was b
 | 1 | Workbook and loader | yes | PASS (re-audit 3) | [0a7bfa7](https://github.com/muhammedts/ai-context-live-demo/commit/0a7bfa7) | [step-1-reaudit-3.md](audit/step-1-reaudit-3.md) |
 | 2 | Question loop, SQL boundary, token totals | yes | FAIL (scorer, re-audit at 1fb5f0f), fixed, waiting for re-audit | [c92c7f6](https://github.com/muhammedts/ai-context-live-demo/commit/c92c7f6) + fixes | [step-2-3-4-audit.md](audit/step-2-3-4-audit.md) |
 | 3 | Streaming API | yes | **PASS** (re-audit, at 1fb5f0f) | [1fb5f0f](https://github.com/muhammedts/ai-context-live-demo/commit/1fb5f0f) | [step-2-3-4-audit.md](audit/step-2-3-4-audit.md) |
-| 4 | Web page (generic AI assistant, from the Claude Design source in `design\`) | yes, rebuilt and wired 13 Dec | FAIL (timeout banner), fixed, waiting for re-audit | see build notes | [step-4-build.md](audit/step-4-build.md) |
+| 4 | Web page (generic AI assistant, from the Claude Design source in `design\`) | yes, rebuilt and wired 13 Dec | **PASS** (re-audit, at 339bbfb) | [339bbfb](https://github.com/muhammedts/ai-context-live-demo/commit/339bbfb) | [step-2-4-reaudit.md](audit/step-2-4-reaudit.md) |
 | 5 | Recorded-run fallback, one-click start | no | | | |
 | 6 | Rehearsal report | no | | | |
 
