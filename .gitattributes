@@ -1,0 +1,4 @@
+# Codex's audit reports are kept byte-for-byte as delivered (their SHA-256 is checked):
+# no line-ending conversion.
+audit/*audit*.md -text
+audit/archive/*audit*.md -text
