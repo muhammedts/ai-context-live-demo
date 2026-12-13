@@ -42,7 +42,7 @@ Claude Code builds each step; Codex audits it independently (see "How this was b
 | 2 | Question loop, SQL boundary, token totals | yes | FAIL (date scorer, re-audit 3 at 9244761), fixed, waiting for re-audit | [c92c7f6](https://github.com/muhammedts/ai-context-live-demo/commit/c92c7f6) + fixes | [step-2-reaudit-date-scorer.md](audit/step-2-reaudit-date-scorer.md) |
 | 3 | Streaming API | yes | **PASS** (re-audit, at 1fb5f0f) | [1fb5f0f](https://github.com/muhammedts/ai-context-live-demo/commit/1fb5f0f) | [step-2-3-4-audit.md](audit/step-2-3-4-audit.md) |
 | 4 | Web page (generic AI assistant, from the Claude Design source in `design\`) | yes, rebuilt and wired 13 Dec | **PASS** (re-audit, at 339bbfb) | [339bbfb](https://github.com/muhammedts/ai-context-live-demo/commit/339bbfb) | [step-2-4-reaudit.md](audit/step-2-4-reaudit.md) |
-| 5 | Recorded-run fallback, one-click start | no | | | |
+| 5 | Recorded-run fallback, one-click start | yes (branch step-5) | waiting for audit | | [step-5-build.md](audit/step-5-build.md) |
 | 6 | Rehearsal report | no | | | |
 
 ## Measured on the presentation laptop
@@ -98,8 +98,11 @@ tools\python-nuget\tools\python.exe -m venv .venv
 .\.venv\Scripts\python.exe -B -m app.server                              # then open http://127.0.0.1:8765
 ```
 
-A one-click `run_demo.bat` (starts Ollama, warms the model, starts the app, opens the page) comes
-in step 5.
+One click: double-click `run_demo.bat`. It starts the demo's own Ollama with cloud features off
+(proven from its log), asks before closing the tray Ollama, warms the model, starts the app and opens
+the page (about 1.5 to 2 minutes from cold). `run_demo.bat -Stop` stops what it started. To keep
+the tray Ollama: `run_demo.bat -OllamaPort 11435 -AppPort 8766`. Network-off check:
+`audit\network-off-checklist.md`.
 
 ## Folder structure
 

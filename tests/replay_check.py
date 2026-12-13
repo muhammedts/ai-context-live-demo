@@ -187,7 +187,14 @@ def main() -> int:
             elif m == "Log.entryAdded" and p["entry"]["level"] in ("error", "warning"):
                 rep["console"].append(f"log {p['entry']['level']}: {p['entry'].get('text', '')[:200]}")
     finally:
-        proc.terminate()
+        # stop the browser and every child process it started (they hold the profile open)
+        subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"], capture_output=True)
+        # the browser may hand over to a new process; also stop whatever still runs on this test profile
+        subprocess.run(["powershell", "-NoProfile", "-Command",
+                        "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -and "
+                        "$_.CommandLine.Contains($env:RC_TEST_PROFILE) } | "
+                        "ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"],
+                       capture_output=True, env={**os.environ, "RC_TEST_PROFILE": str(profile)})
         try:
             proc.wait(10)
         except subprocess.TimeoutExpired:

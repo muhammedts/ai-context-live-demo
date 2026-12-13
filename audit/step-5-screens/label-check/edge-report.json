@@ -1,0 +1,139 @@
+{
+  "browser": "edge",
+  "version": "Edg/159.0.4402.55",
+  "requests": [
+    "GET http://127.0.0.1:8766/?cutoff=20",
+    "GET http://127.0.0.1:8766/styles.css",
+    "GET http://127.0.0.1:8766/app.js",
+    "GET http://127.0.0.1:8766/health",
+    "GET http://127.0.0.1:8766/workbook",
+    "GET http://127.0.0.1:8766/recorded",
+    "GET https://example.com/",
+    "POST http://127.0.0.1:8766/ask",
+    "POST http://127.0.0.1:8766/ask",
+    "POST http://127.0.0.1:8766/ask",
+    "POST http://127.0.0.1:8766/ask",
+    "POST http://127.0.0.1:8766/ask",
+    "GET http://127.0.0.1:8766/health",
+    "GET http://127.0.0.1:8766/recorded/20261213-182420-776-lost.json",
+    "GET http://127.0.0.1:8766/health",
+    "GET http://127.0.0.1:8766/health",
+    "POST http://127.0.0.1:8766/ask",
+    "GET http://127.0.0.1:8766/health",
+    "GET http://127.0.0.1:8766/health",
+    "GET http://127.0.0.1:8766/recorded"
+  ],
+  "console": [
+    "log error: Failed to load resource: net::ERR_PROXY_CONNECTION_FAILED https://example.com/",
+    "log error: Failed to load resource: the server responded with a status of 409 (Conflict) http://127.0.0.1:8766/ask",
+    "log error: Failed to load resource: the server responded with a status of 422 (Unprocessable Entity) http://127.0.0.1:8766/ask"
+  ],
+  "overflow": {
+    "1920 empty": [],
+    "1920 lost done": [],
+    "1920 context done": [],
+    "1920 compare": [],
+    "1920 data": [],
+    "1280 chat": [],
+    "1280 compare": [],
+    "1280 data": []
+  },
+  "runs": {
+    "lost": {
+      "page": {
+        "answer": "The revenue for the last quarter (July 15, 2026, to October 14, 2026) was 17,115,692. This figure is calculated by summing the `AMT_LC` from both the `INV_HDR` and `RCPT` tables for transactions within this period.",
+        "input": 2710,
+        "output": 304,
+        "total": 3014,
+        "steps": 2,
+        "queries": 1,
+        "page_seconds": 55.9,
+        "stats_line": "2,710 input · 304 output · 3,014 total tokens · 564 new (not from cache) · 2 steps · 55.9 s",
+        "tool_label": "Ran 1 query",
+        "mode_tag": "Data only",
+        "compare": {
+          "total": 3014,
+          "steps": 2,
+          "seconds": 55.9
+        }
+      },
+      "server_log_done": null,
+      "wall": 86.6
+    },
+    "context": {
+      "page": {
+        "answer": "The revenue last quarter (July 1, 2026 to September 30, 2026) was 9.2 million SAR. This was calculated by summing all invoice amounts in the period and subtracting the total credit note amounts for that same period.",
+        "input": 2632,
+        "output": 207,
+        "total": 2839,
+        "steps": 2,
+        "queries": 1,
+        "page_seconds": 67.9,
+        "stats_line": "2,632 input · 207 output · 2,839 total tokens · 389 new (not from cache) · 2 steps · 67.9 s",
+        "tool_label": "Ran 1 query",
+        "mode_tag": "Data + Context",
+        "compare": {
+          "total": 2839,
+          "steps": 2,
+          "seconds": 67.9
+        }
+      },
+      "server_log_done": {
+        "t": 1797177676.59,
+        "kind": "done",
+        "type": "done",
+        "mode": "context",
+        "model": "qwen3.5:4b",
+        "answer": "The revenue last quarter (July 1, 2026 to September 30, 2026) was 9.2 million SAR. This was calculated by summing all invoice amounts in the period and subtracting the total credit note amounts for that same period.",
+        "stop_reason": "answer",
+        "queries": 1,
+        "input": 2632,
+        "output": 207,
+        "total": 2839,
+        "cached": 2450,
+        "new": 389,
+        "steps": 2,
+        "seconds": 67.84,
+        "log": "D:\\Cowork\\RC_events\\Modern Data Platforms Building an AI-Ready Data Foundation\\live-demo\\.worktrees\\step-5\\runs\\20261213-190008-745469-context.jsonl"
+      },
+      "wall": 68.8
+    }
+  },
+  "states": {
+    "health": [
+      "ready",
+      "qwen3.5:4b",
+      true
+    ],
+    "stop": [
+      "stopped",
+      "Stopped · 4.0 s",
+      true
+    ],
+    "busy": [
+      false,
+      "An answer is still running"
+    ],
+    "error": "The question was not accepted: it is empty or longer than 500 characters.bad_requestRetry",
+    "timeout_banner_visible": true,
+    "timeout_banner": {
+      "text": "Taking longer than usual · press R to play the recorded run\nPlay recorded run",
+      "replay_offered": true,
+      "recorded_runs_known": 6,
+      "live": "Taking longer than usual. Press R to play the recorded run."
+    },
+    "tool_label_running": "No queries yet",
+    "r_without_saved_run": [
+      true,
+      "An answer is still running",
+      true
+    ],
+    "data_view": [
+      "demo_data.xlsx",
+      8,
+      "400 rows · data sheet: both modes can query it · the assistant can only read, never change"
+    ]
+  },
+  "internet_probe": "blocked: Failed to fetch",
+  "non_local_requests": []
+}

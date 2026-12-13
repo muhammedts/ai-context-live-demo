@@ -35,15 +35,15 @@
     "recorded_known": [
       [
         "context",
-        "Which customer segment brought the most revenue last quarter?",
-        "2026-12-13T18:29:55+03:00",
-        82.3
+        "How much did credit notes reduce revenue last quarter?",
+        "2026-12-13T18:51:28+03:00",
+        74.75
       ],
       [
         "lost",
-        "Which customer segment brought the most revenue last quarter?",
-        "2026-12-13T18:28:32+03:00",
-        81.34
+        "How much did credit notes reduce revenue last quarter?",
+        "2026-12-13T18:50:13+03:00",
+        50.76
       ],
       [
         "context",
@@ -81,8 +81,8 @@
       "recorded": true,
       "mode": "lost",
       "question": "What was our revenue last quarter?",
-      "seconds": 1.0027000000029802,
-      "stats": "1.0 s",
+      "seconds": 0.4278000000044703,
+      "stats": "0.4 s",
       "pill": true,
       "pill_title": "Recorded on this laptop at 2026-12-13T18:24:20+03:00",
       "header_badge": true,
@@ -90,7 +90,7 @@
       "error": null
     },
     "live_run_log_end": "cancelled",
-    "replay_wall_seconds": 56.0,
+    "replay_wall_seconds": 56.5,
     "replay_done": {
       "kind": "run",
       "status": "done",
@@ -131,7 +131,7 @@
       "recorded": true,
       "mode": "lost",
       "question": "What was our revenue last quarter?",
-      "seconds": 1.0046999999955297,
+      "seconds": 1.004,
       "stats": "1.0 s",
       "pill": true,
       "pill_title": "Recorded on this laptop at 2026-12-13T18:24:20+03:00",

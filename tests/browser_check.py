@@ -225,12 +225,17 @@ def wait_done(cdp: Cdp, limit: float = 400, at30=None) -> float:
 
 
 def main() -> int:
+    global APP
     ap = argparse.ArgumentParser()
     ap.add_argument("--browser", choices=sorted(BROWSERS), required=True)
+    ap.add_argument("--app", default=APP, help="the app's loopback address (default %(default)s)")
     ap.add_argument("--out", default=str(ROOT / "audit" / "step-4-screens"))
     ap.add_argument("--no-ask", action="store_true", help="layout and requests only, no model runs")
     ap.add_argument("--cutoff", type=int, default=20, help="timeout banner after this many seconds (page ?cutoff=)")
     a = ap.parse_args()
+    if not a.app.startswith(("http://127.0.0.1:", "http://localhost:")):
+        raise SystemExit("--app must be a loopback address")
+    APP = a.app.rstrip("/")
     sys.stdout.reconfigure(encoding="utf-8")
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
@@ -368,7 +373,14 @@ def main() -> int:
             elif m == "Log.entryAdded" and p["entry"]["level"] in ("error", "warning"):
                 report["console"].append(f"log {p['entry']['level']}: {p['entry'].get('text', '')[:200]} {p['entry'].get('url', '')}")
     finally:
-        proc.terminate()
+        # stop the browser and every child process it started (they hold the profile open)
+        subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"], capture_output=True)
+        # the browser may hand over to a new process; also stop whatever still runs on this test profile
+        subprocess.run(["powershell", "-NoProfile", "-Command",
+                        "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -and "
+                        "$_.CommandLine.Contains($env:RC_TEST_PROFILE) } | "
+                        "ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"],
+                       capture_output=True, env={**os.environ, "RC_TEST_PROFILE": str(profile)})
         try:
             proc.wait(10)
         except subprocess.TimeoutExpired:
@@ -378,7 +390,7 @@ def main() -> int:
 
     probe = "GET https://example.com/"  # the check's own deliberate internet probe, not a page request
     non_local = [r for r in report["requests"] if r != probe and not (
-        r.split(" ", 1)[1].startswith("http://127.0.0.1:8765/") or r.split(" ", 1)[1].startswith("data:"))]
+        r.split(" ", 1)[1].startswith(APP + "/") or r.split(" ", 1)[1].startswith("data:"))]
     report["non_local_requests"] = non_local
     print(json.dumps(report, indent=2, ensure_ascii=False))
     (out / f"{tag}-report.json").write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")

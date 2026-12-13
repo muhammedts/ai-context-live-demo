@@ -1,0 +1,65 @@
+# Step 5 build notes: recorded-run fallback and one-click start
+
+Built on branch `step-5` (worktree `.worktrees\step-5`), 13 December 2026, with main merged in
+(semantic layer, credit-notes preset, "Data + Context" label). Tested on the demo's own ports,
+Ollama 11435 and app 8766, so the tray Ollama on 11434 is not touched.
+
+## What was built
+
+| File | What |
+| --- | --- |
+| `app\replay.py` | Every successful live run is saved to `replay\` as one JSON record: the exact event stream with timings, question, mode, model, config/workbook/prompt SHA-256, the run log name and its SHA-256, and a SHA-256 seal over the record. A record whose seal does not match is refused. `index()` marks a record `current` only when model, config, workbook and prompt still match. |
+| `app\server.py` | Saves each `done` run; `GET /recorded` lists records; `GET /recorded/{id}` serves one; R during a live answer cancels the run on the server (log ends `cancelled`, busy lock released). |
+| `web\app.js` | R (or the banner's button) plays the newest current recording of the same question and mode at its recorded speed, with "Recorded run" on the message, in the header and on the Compare card (the label comes from the record, never from the page state, and cannot be turned off). No recording: "No recorded run for this question", nothing plays. |
+| `app\warm.py` | Sends each mode's exact first request (num_predict 1) so the model and both prompts are loaded and cached before the talk. |
+| `run_demo.bat`, `run_demo.ps1` | One-click start: Ollama with `OLLAMA_NO_CLOUD=1` for that process only, proven from its own log ("Ollama cloud disabled: true"); detects the tray Ollama and **asks** before closing it (default no; never closes it when nobody can answer); reuses its own Ollama and a running app on a second start; refuses a port held by another program; warms the model; checks health; opens the page; `-Stop` stops only what it started (state in `runs\run_demo-state.json`). |
+| `tests\test_replay.py`, `tests\conftest.py` | Record, seal, tamper, index and endpoint tests. |
+| `tests\replay_check.py` | Headless Edge, internet blocked: banner offers R only with a recording, R cancels the live run on the server, the label shows everywhere, Compare stays usable, replay works with Ollama stopped. |
+| `tests\browser_check.py` | `--app` (loopback only). Both browser checks now stop the browser's whole process tree and anything still on their test profile (earlier runs left headless Edge processes behind; I stopped them). |
+| `audit\network-off-checklist.md` | The cable-out test for Tarek (I do not switch adapters off). |
+
+## Recorded runs (`replay\`, 6 records, all current)
+
+Recorded through the app on 8766 (a loop that POSTs /ask once per question and mode; nothing
+edited). Their run logs, plus those of the superseded segment pair and the browser-check run, are in
+`audit\step-5-recorded-logs\`: `check_run_logs.py` says 9 of 9 logs match, and each record's
+`run_log_sha256` matches its copied log.
+
+| Record | Question | Mode | Answer | Scorer | Total tokens | Seconds |
+| --- | --- | --- | --- | --- | --- | --- |
+| 182420-776-lost | Revenue | Data only | 17,115,692 (15 Jul–14 Oct) | fail | 3,014 | 55.9 |
+| 182458-672-context | Revenue | Data + Context | 9.2 million SAR, 1 Jul–30 Sep 2026 | pass | 2,839 | 37.8 |
+| 182617-716-lost | Cash | Data only | 8,357,841 (15 Jul–14 Oct) | fail | 2,896 | 79.0 |
+| 182711-590-context | Cash | Data + Context | SAR 7.6 million | pass | 2,722 | 53.8 |
+| 185013-820-lost | Credit notes | Data only | 684,508 (Oct 2025–Mar 2026) | fail | 2,722 | 50.8 |
+| 185128-627-context | Credit notes | Data + Context | 800,000 SAR (0.8M), Q3 2026 | pass | 2,890 | 74.8 |
+
+`replay\superseded\`: the 5 recordings made before the semantic layer (old prompt, no longer
+`current`), the segment pair (question replaced), and one revenue run the browser check saved.
+
+## Checks
+
+| Check | Result |
+| --- | --- |
+| Full suite | `445 passed, 1 warning` |
+| `run_demo.ps1 -OllamaPort 11435 -AppPort 8766 -StopTrayOllama no -NoBrowser` from cold (model not loaded) | 79.8 s, 92.4 s and **128.4 s** (warm-up 66.7 + 45.1 s while the laptop was busy). Under 2 minutes twice, over once: the target holds only when nothing else uses the CPU. Cloud off PROVEN each time. |
+| Second start | 6.2 s: reuses its own Ollama (cloud-off line re-read) and the running app |
+| Port held by another program (11436) | exit 1, "Port 11436 is used by python.exe …, not by Ollama. Close it, then run again." |
+| Tray Ollama present, nobody to answer | leaves it running (fix after the incident below) |
+| `tests\replay_check.py --browser edge --app http://127.0.0.1:8766 --stop-ollama-pid <demo>` | exit 0: banner "Taking longer than usual · press R to play the recorded run" with a recording; R → live run log ends `cancelled`, server free; replay 56.0 s wall for a 55.85 s recording; "Recorded run" pill, header badge and Compare card; status "offline" and a question errors `ollama_down` with Ollama stopped, R still replays; no overflow; 0 non-local requests. Screens: `audit\step-5-screens\edge-*`. |
+| `tests\browser_check.py --browser edge --app http://127.0.0.1:8766` | exit 0, no overflow in 8 views, 0 non-local requests, "Data + Context" in the switch, tags and Compare, the credit-notes chip shows. Screens: `audit\step-5-screens\label-check\`. |
+| Network off | **Not done by me**: `audit\network-off-checklist.md` for Tarek. |
+
+## Incident: the tray Ollama was closed without asking (fixed)
+
+At 18:13 I ran `run_demo.ps1` from my tools on the default ports. Its "Close it now? [Y/n]" got an
+empty answer (no console), which counted as yes, and it closed Tarek's tray Ollama. I stopped the
+demo's Ollama and restarted the tray app at 18:21 (back on 11434). Fix: when nobody can answer it
+never closes the tray Ollama, and the default answer is now no (`[y/N]`). Since then I test only on
+11435/8766 with `-StopTrayOllama no`.
+
+## Not done / open
+
+- The cable-out test (Tarek, checklist above).
+- Chrome runs of the two browser checks (Edge only this time).
+- Cleanup (`audit\cleanup-proposal.md`): nothing moved; waiting for Tarek's OK.
