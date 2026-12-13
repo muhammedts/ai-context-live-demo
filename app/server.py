@@ -110,13 +110,21 @@ def _ollama_http_error(status: int, body: bytes, model: str) -> OllamaError:
 
 
 class CancelToken:
-    """Set by the API when the client goes away. Closing the open Ollama response
-    drops the connection, which makes Ollama stop generating."""
+    """Set by the API when the client goes away. It closes the open Ollama response and
+    the Ollama client itself, which drops the connection in every phase (connecting,
+    waiting for response headers, streaming) and makes Ollama stop generating."""
 
     def __init__(self) -> None:
         self._event = threading.Event()
         self._lock = threading.Lock()
         self._response: httpx.Response | None = None
+        self._client: httpx.Client | None = None
+
+    def bind_client(self, client: httpx.Client | None) -> None:
+        with self._lock:
+            self._client = client
+            if client is not None and self._event.is_set():
+                client.close()
 
     def is_set(self) -> bool:
         return self._event.is_set()
@@ -130,11 +138,12 @@ class CancelToken:
     def set(self) -> None:
         self._event.set()
         with self._lock:
-            if self._response is not None:
-                try:
-                    self._response.close()
-                except Exception:  # noqa: BLE001 - closing from another thread may race
-                    pass
+            for thing in (self._response, self._client):
+                if thing is not None:
+                    try:
+                        thing.close()  # closing the client closes its sockets, even before headers arrive
+                    except Exception:  # noqa: BLE001 - closing from another thread may race
+                        pass
 
 
 class Cancelled(Exception):
@@ -227,6 +236,7 @@ class Demo:
         answer, stop_reason, queries = "", "answer", 0
         try:
             with self.client_factory() as client:
+                cancel.bind_client(client)
                 for step in range(1, limit + 1):
                     last = step == limit
                     if last:
@@ -306,27 +316,34 @@ class Demo:
                 log.write("error", message=msg, **tick())
                 yield {"type": "error", "code": "ollama_error", "message": msg, **tick()}
         finally:
+            cancel.bind_client(None)
             log.close()
 
     def _stream(self, client: httpx.Client, body: dict, cancel: CancelToken, model: str) -> Iterator[str]:
         if cancel.is_set():
             raise Cancelled()
-        with client.stream("POST", "/api/chat", json=body) as resp:
-            cancel.bind(resp)
-            try:
-                if resp.status_code != 200:
-                    raise _ollama_http_error(resp.status_code, resp.read(), model)
-                for line in resp.iter_lines():
-                    if cancel.is_set():
-                        raise Cancelled()
-                    if line.strip():
-                        yield line
-            except (httpx.HTTPError, OSError):
+        try:
+            resp = client.send(client.build_request("POST", "/api/chat", json=body), stream=True)
+        except (httpx.HTTPError, OSError, RuntimeError):
+            if cancel.is_set():  # the client was closed while connecting or waiting for headers
+                raise Cancelled() from None
+            raise
+        cancel.bind(resp)
+        try:
+            if resp.status_code != 200:
+                raise _ollama_http_error(resp.status_code, resp.read(), model)
+            for line in resp.iter_lines():
                 if cancel.is_set():
-                    raise Cancelled() from None
-                raise
-            finally:
-                cancel.bind(None)
+                    raise Cancelled()
+                if line.strip():
+                    yield line
+        except (httpx.HTTPError, OSError):
+            if cancel.is_set():
+                raise Cancelled() from None
+            raise
+        finally:
+            cancel.bind(None)
+            resp.close()
 
     def _run_tool(self, call: dict, step: int, query_no: int) -> tuple[dict, str]:
         fn = call.get("function") if isinstance(call, dict) else None
@@ -433,15 +450,32 @@ def health():
     cfg = demo.cfg
     model = cfg["model"]
     out = {"ok": False, "ollama": False, "model": model, "pulled": False, "loaded": False, "message": ""}
+    def models(client: httpx.Client, path: str) -> list[dict]:
+        """GET an Ollama list; any bad status or shape becomes a clear message, never a bare 500."""
+        r = client.get(path, timeout=3.0)
+        if r.status_code != 200:
+            raise OllamaError(f"Ollama answered {path} with HTTP {r.status_code}")
+        try:
+            data = r.json()
+        except ValueError:
+            raise OllamaError(f"Ollama answered {path} with something that is not JSON") from None
+        listed = data.get("models") if isinstance(data, dict) else None
+        if not isinstance(listed, list):
+            raise OllamaError(f"Ollama answered {path} without a model list")
+        return [m for m in listed if isinstance(m, dict)]
+
     try:
         with demo.client_factory() as client:
-            tags = client.get("/api/tags", timeout=3.0).json()
+            tags = models(client, "/api/tags")
             out["ollama"] = True
-            out["pulled"] = any(m.get("name") == model or m.get("model") == model for m in tags.get("models", []))
-            ps = client.get("/api/ps", timeout=3.0).json()
-            out["loaded"] = any(m.get("name") == model or m.get("model") == model for m in ps.get("models", []))
+            out["pulled"] = any(m.get("name") == model or m.get("model") == model for m in tags)
+            ps = models(client, "/api/ps")
+            out["loaded"] = any(m.get("name") == model or m.get("model") == model for m in ps)
     except httpx.HTTPError:
         out["message"] = f"Ollama is not running at {cfg['ollama_host']}"
+        return JSONResponse(out, status_code=503)
+    except OllamaError as e:
+        out["message"] = str(e)
         return JSONResponse(out, status_code=503)
     out["ok"] = out["pulled"] and out["loaded"]
     out["message"] = ("ready" if out["ok"] else

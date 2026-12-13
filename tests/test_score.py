@@ -1,4 +1,9 @@
-"""Step 2: the scorer (tests\\score.py) on correct, wrong-figure, missing-period and missing-calculation answers."""
+"""Step 2: the strict scorer (tests\\score.py).
+
+Correct answers pass; wrong figures, periods and calculations fail; and answers that state
+the right fragments next to a contradiction fail too (the three counter-examples from the
+steps 2-3 audit plus more of the same kind).
+"""
 from __future__ import annotations
 
 import sys
@@ -11,18 +16,23 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from score import score  # noqa: E402
 
 CORRECT = [
+    # The answer the model actually gave in all recorded Tab 2 runs.
     "Revenue for the last quarter (July 1, 2026 to September 30, 2026) was SAR 9.2M, calculated as total invoices minus credit notes issued in that period.",
     "Net invoiced sales for Q3 2026 were SAR 9.2 million: invoices of SAR 10.0M less credit notes of SAR 0.8M.",
     "Period: 2026-07-01 to 2026-09-30. I summed all invoice amounts, then subtracted the credit note amounts. Revenue: SAR 9,200,000.",
     "**SAR 9.2M** for July–September 2026 (invoices SAR 10.0M − credit notes SAR 0.8M).",
     "Revenue last quarter (1 July 2026 – 30 September 2026) was 9200000 SAR: total invoiced amount net of credit notes.",
     "In the third quarter of 2026 revenue was SAR 9.20M, computed as 10,000,000 - 800,000 (invoices minus credit notes).",
+    "Revenue for Q3 2026 (2026-07-01 up to, not including, 2026-10-01) was SAR 9.2M: invoices minus credit notes. Bank receipts are cash, not revenue, so they are not included.",
+    "Q3 2026 revenue was SAR 9.2M, with credit notes deducted from the invoices.",
 ]
 
 
 @pytest.mark.parametrize("answer", CORRECT)
 def test_correct_answers_pass(answer):
-    assert score(answer) == {"figure": True, "period": True, "calculation": True, "passed": True}
+    s = score(answer)
+    assert s["passed"], s["reasons"]
+    assert s["reasons"] == []
 
 
 @pytest.mark.parametrize("answer", [
@@ -59,7 +69,69 @@ def test_missing_or_wrong_calculation_fails(answer):
     assert not s["calculation"] and not s["passed"]
 
 
-def test_scorer_command_line(capsys):
+# ---- the audit's three counter-examples (each passed the old scorer)
+
+def test_audit_forecast_figure_is_not_the_answer():
+    s = score("Actual revenue for Q3 2026 (July to September 2026) was SAR 8.2M, invoices minus credit notes. "
+              "The forecast was SAR 9.2M.")
+    assert not s["figure"] and not s["passed"]
+
+
+def test_audit_truncated_window_fails():
+    s = score("Revenue from July 21 through September 2, 2026 was SAR 9.2M, calculated as invoices minus credit notes.")
+    assert not s["period"] and not s["passed"]
+
+
+def test_audit_receipts_as_base_fails():
+    s = score("Revenue for Q3 2026 was SAR 9.2M: bank receipts minus credit notes. Invoices were excluded.")
+    assert not s["calculation"] and not s["passed"]
+
+
+# ---- more adversarial cases of the same kinds
+
+@pytest.mark.parametrize("answer", [
+    "Revenue for Q3 2026 was SAR 9.2M (budget), but actual net invoiced sales were SAR 8.4M: invoices minus credit notes.",
+    "The target for Q3 2026 was SAR 9.2M; invoices minus credit notes came to SAR 9.6M.",
+    "Revenue for Q3 2026 was SAR 9.2M or SAR 10.0M, invoices minus credit notes.",
+    "Estimated revenue for Q3 2026 is SAR 9.2M, invoices minus credit notes.",
+    "Revenue for Q3 2026 was SAR 9.2M, invoices minus credit notes; receipts were SAR 7.6M.",
+])
+def test_competing_or_labelled_figure_fails(answer):
+    s = score(answer)
+    assert not s["figure"] and not s["passed"], s
+
+
+@pytest.mark.parametrize("answer", [
+    "Revenue for Q3 2026, July 15 to September 30, 2026, was SAR 9.2M: invoices minus credit notes.",
+    "Revenue for July to September 2026 (2026-07-01 to 2026-09-15) was SAR 9.2M: invoices minus credit notes.",
+    "Revenue for July to September 2026 was SAR 9.2M: invoices minus credit notes. (Through 14 October.)",
+    "Revenue for July to September 2026 was SAR 9.2M: invoices minus credit notes, same as Q3 2025.",
+    "Revenue for July to September 2026 was SAR 9.2M: invoices minus credit notes, up from June.",
+])
+def test_conflicting_period_fails(answer):
+    s = score(answer)
+    assert not s["period"] and not s["passed"], s
+
+
+@pytest.mark.parametrize("answer", [
+    "Revenue for Q3 2026 was SAR 9.2M: cash collected minus credit notes.",
+    "Revenue for Q3 2026 was SAR 9.2M: payments received minus credit notes; invoices are not included.",
+    "Revenue for Q3 2026 was SAR 9.2M, credit notes minus invoices.",
+    "Revenue for Q3 2026 was SAR 9.2M: invoices minus credit notes, plus credit notes reissued.",
+    "Revenue for Q3 2026 was SAR 9.2M, excluding invoices, after deducting credit notes.",
+])
+def test_conflicting_calculation_fails(answer):
+    s = score(answer)
+    assert not s["calculation"] and not s["passed"], s
+
+
+def test_recorded_tab1_answer_fails():
+    s = score("The revenue for the last quarter (July 15, 2026 to October 14, 2026) was 8,757,851. This figure is "
+              "calculated by summing all invoice amounts (AMT_LC) from the INV_HDR table within that date range.")
+    assert not s["passed"] and not s["figure"] and not s["period"] and not s["calculation"]
+
+
+def test_scorer_command_line():
     import subprocess
     out = subprocess.run([sys.executable, str(Path(__file__).parent / "score.py"), CORRECT[0]],
                          capture_output=True, text=True, check=True).stdout

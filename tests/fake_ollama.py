@@ -76,11 +76,12 @@ class Scripted:
 
 
 class SlowServer:
-    """Real loopback HTTP server: /api/chat waits ``silence`` seconds, then streams one
-    text chunk every ``interval`` seconds, forever, until the client hangs up."""
+    """Real loopback HTTP server: /api/chat waits ``header_delay`` seconds before it sends
+    the response headers (like Ollama loading a model), then ``silence`` seconds, then
+    streams one text chunk every ``interval`` seconds, forever, until the client hangs up."""
 
-    def __init__(self, silence: float = 0.0, interval: float = 0.2):
-        self.silence, self.interval = silence, interval
+    def __init__(self, silence: float = 0.0, interval: float = 0.2, header_delay: float = 0.0):
+        self.silence, self.interval, self.header_delay = silence, interval, header_delay
         self.requests = 0
         self.connected = threading.Event()
         self.disconnected = threading.Event()
@@ -104,13 +105,11 @@ class SlowServer:
                 self.rfile.read(int(self.headers.get("Content-Length", 0)))
                 outer.requests += 1
                 outer.connected.set()
-                try:
-                    self.send_response(200)
-                    self.send_header("Content-Type", "application/x-ndjson")
-                    self.end_headers()
-                    self.wfile.flush()
-                    end = time.time() + outer.silence
-                    while time.time() < end:  # like prompt evaluation: nothing is sent
+
+                def wait_watching(seconds):
+                    """Send nothing for ``seconds``, but notice at once if the client hangs up."""
+                    end = time.time() + seconds
+                    while time.time() < end:
                         time.sleep(0.05)
                         self.connection.settimeout(0.01)
                         try:
@@ -120,6 +119,14 @@ class SlowServer:
                             if isinstance(e, ConnectionResetError) or getattr(e, "winerror", None) in (10053, 10054):
                                 raise ConnectionResetError from None
                     self.connection.settimeout(None)
+
+                try:
+                    wait_watching(outer.header_delay)  # no status line, no headers yet
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/x-ndjson")
+                    self.end_headers()
+                    self.wfile.flush()
+                    wait_watching(outer.silence)  # like prompt evaluation: headers sent, no body yet
                     while True:
                         self.wfile.write((json.dumps(chunk("word ")) + "\n").encode())
                         self.wfile.flush()

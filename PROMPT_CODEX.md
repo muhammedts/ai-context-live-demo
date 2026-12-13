@@ -16,7 +16,7 @@ For each audit:
 1. Read audit\step-N-build.md, then read the code itself. Do not trust the build notes.
 2. Run the commands and tests yourself and compare with the claimed output.
 3. Check the step's "Done when" list and its audit checks, one by one.
-4. Always check the hard rules: no hard-coded answers or token counts, identical setup in both tabs except the ctx_ sheets, no internet at run time, read-only SQL inside the SQL boundary, a fresh conversation per run, nothing changed outside live-demo\ (compare the parent folder with audit\baseline.txt).
+4. Always check the hard rules: no hard-coded answers or token counts, identical setup in both tabs except the ctx_ sheets, no internet at run time, read-only SQL inside the SQL boundary, a fresh conversation per run, nothing changed outside live-demo\ (compare the parent folder with the newest audit\baseline-YYYY-MM-DD.txt, else audit\baseline.txt).
 5. Write audit\step-N-audit.md: first line PASS or FAIL, then a table of findings (severity, file and line, what is wrong, how to fix), then what you ran and what you could not verify.
 
 Do not fix the code yourself. Report only. Be strict: this runs live in front of an audience.
@@ -63,5 +63,5 @@ Audit step 5. Confirm the "Recorded run" label always shows in replay and cannot
 ### Step 6: Rehearsal report
 
 ```text
-Audit step 6. Rerun tests\rehearsal.py on the presentation laptop and compare with audit\rehearsal.md. Confirm the 30-second cutoff, the alternating run order, and that tokens, cached tokens, steps and time are reported as measured, with no result left out. Give a final verdict: is this safe to run live? List the three most likely ways it fails on stage and what the presenter should do for each.
+Audit step 6. Rerun tests\rehearsal.py on the presentation laptop and compare with audit\rehearsal.md. Confirm the 120-second cutoff, the alternating run order, and that tokens, cached tokens, steps and time are reported as measured, with no result left out. Give a final verdict: is this safe to run live? List the three most likely ways it fails on stage and what the presenter should do for each.
 ```

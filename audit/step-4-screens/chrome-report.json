@@ -11,12 +11,13 @@
     "GET https://example.com/",
     "POST http://127.0.0.1:8765/ask",
     "GET http://127.0.0.1:8765/health",
+    "GET http://127.0.0.1:8765/health",
     "POST http://127.0.0.1:8765/ask",
     "GET http://127.0.0.1:8765/health",
     "GET http://127.0.0.1:8765/health",
     "GET http://127.0.0.1:8765/health",
-    "GET http://127.0.0.1:8765/workbook",
-    "GET http://127.0.0.1:8765/health"
+    "GET http://127.0.0.1:8765/health",
+    "GET http://127.0.0.1:8765/workbook"
   ],
   "console": [
     "log error: Failed to load resource: net::ERR_PROXY_CONNECTION_FAILED https://example.com/"
@@ -33,77 +34,77 @@
   "runs": {
     "lost": {
       "page": {
-        "answer": "The revenue for the last quarter (July 15, 2026 to October 14, 2026) was 8,757,851. This figure is calculated by summing all invoice amounts (`AMT_LC`) from the `INV_HDR` table within that date range.",
-        "input": 2394,
-        "output": 228,
-        "total": 2622,
+        "answer": "The revenue for the last quarter (July 15, 2026 to October 14, 2026) was 17,115,692. This figure is calculated by summing the `AMT_LC` from both the `INV_HDR` and `RCPT` tables for all transactions within that period.",
+        "input": 2709,
+        "output": 303,
+        "total": 3012,
         "steps": 2,
-        "page_seconds": 46.1,
+        "page_seconds": 64.9,
         "steps_listed": 1,
         "run_state": "Done",
         "error": null,
         "compare": [
-          "The revenue for the last quarter (July 15, 2026 to October 14, 2026) was 8,757,851. This figure is calculated by summing all invoice amounts (`AMT_LC`) from the `INV_HDR` table within that date range.",
-          "2,622",
+          "The revenue for the last quarter (July 15, 2026 to October 14, 2026) was 17,115,692. This figure is calculated by summing the `AMT_LC` from both the `INV_HDR` and `RCPT` tables for all transactions within that period.",
+          "3,012",
           "2",
-          "46.1"
+          "64.9"
         ]
       },
       "server_log_done": {
-        "t": 1797155208.471,
+        "t": 1797160285.288,
         "kind": "done",
         "type": "done",
         "mode": "lost",
         "model": "qwen3.5:4b",
-        "answer": "The revenue for the last quarter (July 15, 2026 to October 14, 2026) was 8,757,851. This figure is calculated by summing all invoice amounts (`AMT_LC`) from the `INV_HDR` table within that date range.",
+        "answer": "The revenue for the last quarter (July 15, 2026 to October 14, 2026) was 17,115,692. This figure is calculated by summing the `AMT_LC` from both the `INV_HDR` and `RCPT` tables for all transactions within that period.",
         "stop_reason": "answer",
         "queries": 1,
-        "input": 2394,
-        "output": 228,
-        "total": 2622,
-        "cached": 2204,
+        "input": 2709,
+        "output": 303,
+        "total": 3012,
+        "cached": 2301,
         "steps": 2,
-        "seconds": 46.06,
-        "log": "D:\\Cowork\\RC_events\\Modern Data Platforms Building an AI-Ready Data Foundation\\live-demo\\runs\\20261213-124602-412885-lost.jsonl"
+        "seconds": 64.93,
+        "log": "D:\\Cowork\\RC_events\\Modern Data Platforms Building an AI-Ready Data Foundation\\live-demo\\runs\\20261213-141020-359773-lost.jsonl"
       },
-      "wall": 46.3
+      "wall": 65.8
     },
     "context": {
       "page": {
-        "answer": "Revenue for the last quarter (July 1, 2026 to September 30, 2026) was SAR 9.2M, calculated as total invoices minus credit notes issued in that period.",
-        "input": 6753,
-        "output": 510,
-        "total": 7263,
-        "steps": 3,
-        "page_seconds": 98.1,
-        "steps_listed": 2,
+        "answer": "Revenue for the last quarter (July 1, 2026 to September 30, 2026) was SAR 9.2M, calculated as total invoices minus credit notes in that period.",
+        "input": 4443,
+        "output": 265,
+        "total": 4708,
+        "steps": 2,
+        "page_seconds": 117.6,
+        "steps_listed": 1,
         "run_state": "Done",
         "error": null,
         "compare": [
-          "Revenue for the last quarter (July 1, 2026 to September 30, 2026) was SAR 9.2M, calculated as total invoices minus credit notes issued in that period.",
-          "7,263",
-          "3",
-          "98.1"
+          "Revenue for the last quarter (July 1, 2026 to September 30, 2026) was SAR 9.2M, calculated as total invoices minus credit notes in that period.",
+          "4,708",
+          "2",
+          "117.6"
         ]
       },
       "server_log_done": {
-        "t": 1797155307.67,
+        "t": 1797160404.526,
         "kind": "done",
         "type": "done",
         "mode": "context",
         "model": "qwen3.5:4b",
-        "answer": "Revenue for the last quarter (July 1, 2026 to September 30, 2026) was SAR 9.2M, calculated as total invoices minus credit notes issued in that period.",
+        "answer": "Revenue for the last quarter (July 1, 2026 to September 30, 2026) was SAR 9.2M, calculated as total invoices minus credit notes in that period.",
         "stop_reason": "answer",
-        "queries": 2,
-        "input": 6753,
-        "output": 510,
-        "total": 7263,
-        "cached": 6511,
-        "steps": 3,
-        "seconds": 98.06,
-        "log": "D:\\Cowork\\RC_events\\Modern Data Platforms Building an AI-Ready Data Foundation\\live-demo\\runs\\20261213-124649-594867-context.jsonl"
+        "queries": 1,
+        "input": 4443,
+        "output": 265,
+        "total": 4708,
+        "cached": 3172,
+        "steps": 2,
+        "seconds": 117.56,
+        "log": "D:\\Cowork\\RC_events\\Modern Data Platforms Building an AI-Ready Data Foundation\\live-demo\\runs\\20261213-141126-961456-context.jsonl"
       },
-      "wall": 98.9
+      "wall": 118.0
     }
   },
   "internet_probe": "blocked: Failed to fetch",

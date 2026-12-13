@@ -135,6 +135,27 @@ def test_health_model_not_loaded(client):
     assert r.status_code == 503 and r.json()["pulled"] and not r.json()["loaded"]
 
 
+@pytest.mark.parametrize("path", ["/api/tags", "/api/ps"])
+@pytest.mark.parametrize("reply", [
+    httpx.Response(502, text="<html>Bad gateway</html>"),
+    httpx.Response(200, text="not json"),
+    httpx.Response(200, json=["not", "an", "object"]),
+    httpx.Response(500, json={"error": "boom"}),
+])
+def test_health_bad_upstream_reply_is_a_structured_503(client, path, reply):
+    """Steps 2-3 audit: a 502 with a non-JSON body made /health return a bare HTTP 500."""
+    good = {"/api/tags": {"models": [{"name": "qwen3.5:4b"}]}, "/api/ps": {"models": [{"name": "qwen3.5:4b"}]}}
+
+    def handler(request):
+        return reply if request.url.path == path else httpx.Response(200, json=good[request.url.path])
+    server.STATE.demo.client_factory = lambda: httpx.Client(transport=httpx.MockTransport(handler),
+                                                            base_url="http://127.0.0.1:11434")
+    r = client.get("/health")
+    assert r.status_code == 503
+    body = r.json()
+    assert body["ok"] is False and body["message"] and path in body["message"]
+
+
 def test_health_ollama_down(client):
     def down(request):
         raise httpx.ConnectError("refused")
@@ -194,6 +215,44 @@ def test_client_disconnect_stops_the_ollama_stream(live):
         assert ollama.disconnected_at - t0 < 5
         assert server.STATE.busy.acquire(timeout=5), "the busy lock was not released"
         server.STATE.busy.release()
+
+
+def read_until_start(chunks) -> list[dict]:
+    seen, buf = [], ""
+    for piece in chunks:
+        buf += piece
+        while "\n\n" in buf:
+            block, buf = buf.split("\n\n", 1)
+            seen += parse_sse(block + "\n\n")
+            if any(e["type"] == "start" for e in seen):
+                return seen
+    return seen
+
+
+def test_disconnect_before_ollama_headers_releases_the_lock(live):
+    """Steps 2-3 audit finding: the page leaves while Ollama has not sent its headers yet.
+    The upstream request must stop at once and the next question must not get 409."""
+    with SlowServer(header_delay=60) as ollama:
+        server.STATE.demo.client_factory = ollama.factory()
+        with httpx.Client(base_url=live, trust_env=False, timeout=30) as http:
+            with http.stream("POST", "/ask", json=QUESTION) as resp:
+                assert resp.status_code == 200
+                chunks = resp.iter_text()  # kept: dropping it would close the connection early
+                assert any(e["type"] == "start" for e in read_until_start(chunks))
+                assert ollama.connected.wait(5)
+                time.sleep(0.3)
+            t0 = time.time()  # the page goes away before Ollama answered anything
+        assert ollama.disconnected.wait(5), "the upstream request was left running"
+        assert ollama.disconnected_at - t0 < 5
+        assert server.STATE.busy.acquire(timeout=5), "the busy lock was not released"
+        server.STATE.busy.release()
+        released_after = time.time() - t0
+    assert released_after < 5
+    # and a new question is accepted (not 409)
+    use(Scripted([text_reply("answer")]))
+    with httpx.Client(base_url=live, trust_env=False, timeout=30) as http:
+        r = http.post("/ask", json=QUESTION)
+    assert r.status_code == 200 and parse_sse(r.text)[-1]["type"] == "done"
 
 
 def test_real_second_question_gets_409_while_the_first_streams(live):

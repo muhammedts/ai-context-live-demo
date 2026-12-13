@@ -171,3 +171,20 @@ Screenshots, `audit\step-4-screens\` (each in `edge-` and `chrome-` form):
 ## Commit
 
 Built in commit https://github.com/muhammedts/ai-context-live-demo/commit/cd7783a37b7037b02fdfcef8e792326c6649c7b6 (pushed). This line was added in the next commit.
+
+
+## Update: steps 2-3 fix round (13 December 2026)
+
+The shared prompt changed (speed-up), so I reran `tests\browser_check.py` in both browsers with
+the internet blocked. Requests not to 127.0.0.1:8765: 0 in each. No overflow in any view. Page
+numbers equal the server log:
+
+| Browser | Tab | Page in / out / total / steps | Log | Page s | Log s |
+| --- | --- | --- | --- | --- | --- |
+| Edge | New hire | 2,709 / 303 / 3,012 / 2 | same | 74.1 | 74.03 |
+| Edge | Colleague | 4,443 / 265 / 4,708 / 2 | same | 90.7 | 90.66 |
+| Chrome | New hire | 2,709 / 303 / 3,012 / 2 | same | 64.9 | 64.93 |
+| Chrome | Colleague | 4,443 / 265 / 4,708 / 2 | same | 117.6 | 117.56 |
+
+The screenshots in `audit\step-4-screens\` are from this rerun. This page is replaced next by
+the generic assistant design (Tarek's decision).

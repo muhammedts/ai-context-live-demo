@@ -36,3 +36,10 @@ Each entry is a change made on this laptop outside `live-demo\`, with what, wher
 - **Not changed:** no global git config (`%USERPROFILE%\.gitconfig`) was written. The name and email are set only in `live-demo\.git\config`.
 - **GitHub sign-in:** stored by Git Credential Manager in Windows Credential Manager, entry `git:https://github.com`. The owner signs in in the browser, and I never see or store a token.
 - **How to remove:** Settings > Apps > Git > Uninstall. To forget the sign-in, remove `git:https://github.com` in Control Panel > Credential Manager > Windows Credentials.
+
+## 13 December 2026: parent folder
+
+- Tarek saved `Modern_Data_Platforms_v8_Mixed.pptx` in PowerPoint at 11:26:16 (his own change).
+  New baseline `audit\baseline-2026-12-13.txt`.
+- `.claude\launch.json` in the parent folder was created at 13:41 by Tarek's own design tool and
+  later removed. Not created by this build.

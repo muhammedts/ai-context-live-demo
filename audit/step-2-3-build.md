@@ -13,7 +13,7 @@ Tarek asked for steps 2 and 3 to be built together and audited together. This on
   - A test client receives a full event stream in both modes. A second question while one runs gets HTTP 409 with one clear `error` event.
   - The error paths are tested (Ollama down, model not pulled, bad tool JSON, timeout). A client disconnect closes the Ollama stream (tested over real HTTP).
   - A live run through the API with the real model streamed the whole answer.
-- **Open point, for Tarek (step 6 decides it):** a warm context-mode answer took **94 to 132 s** on this laptop. The stage cutoff is 60 s. Details under "Speed" below.
+- **Open point, for Tarek (step 6 decides it):** a warm context-mode answer took **103 to 132 s** in the 10 run-table runs (one separate API run took 94.1 s; corrected in Fixes) on this laptop. The stage cutoff is 60 s. Details under "Speed" below.
 - **Open point, the parent folder:** the deck `Modern_Data_Platforms_v8_Mixed.pptx` no longer matches `audit\baseline.txt`. PowerPoint saved it at 11:26:16 today (it has been open in PowerPoint since 01:14). Nothing in this build writes outside `live-demo\`. I did not rewrite the baseline. See "Baseline".
 
 ## Files
@@ -135,7 +135,7 @@ Input counts all prompt tokens, cached ones included; Cached is the part read fr
 **Summary of the 20 runs**
 - **Context mode:** 10 of 10 pass, with 3 steps each.
   - Query 1 fails with a DuckDB binder error (a UNION of two sums with different column names). The model fixes it in query 2.
-  - 7,263 tokens per run, 94–132 s.
+  - 7,263 tokens per run, 103–132 s (run table; corrected in Fixes).
 - **Lost mode:** 10 of 10 finish, with 2 steps each. It gives the same wrong answer every time, as expected at temperature 0. 2,622 tokens per run, 46–54 s.
 - **Tokens:** lost mode uses fewer tokens than context mode (2,622 vs 7,263). The plan expects this to be possible and says to report it as is; step 6 measures it again.
 
@@ -148,7 +148,7 @@ Input counts all prompt tokens, cached ones included; Cached is the part read fr
 
 ### Speed (for Tarek's decision in step 6)
 
-A warm context-mode answer took 94–132 s; lost mode took 46–54 s. The 60-second stage cutoff (decision of 12 December) is not met by context mode on this laptop with the 4B at about 6 tokens per second.
+A warm context-mode answer took 103–132 s in the run table (the separate step 3 API run took 94.1 s; corrected in Fixes); lost mode took 46–54 s. The 60-second stage cutoff (decision of 12 December) is not met by context mode on this laptop with the 4B at about 6 tokens per second.
 
 Most of the time is output: 510 tokens in 3 steps is about 85 s at 6 tok/s. The first query's binder error costs one whole step.
 
@@ -481,3 +481,211 @@ MISMATCH:
 So the deck was saved from PowerPoint at 11:26. Nothing in this build writes outside `live-demo\`: the app writes only to `runs\`, and the tests write only to their own temporary folders. The other 20 parent files match.
 
 I did not rewrite `audit\baseline.txt`. Rewriting it would hide the change, so that needs Tarek to confirm the deck edit was his.
+
+## Fixes (steps 2-3 audit)
+
+Codex's report (FAIL for both steps) is copied unchanged as `audit\step-2-3-audit.md`
+(SHA-256 F27F35CA86375E8401CD4AC7377A7F34D3CE0F4BB5BFC03FA5E3CCD07D66A8CE, same as the file in
+`%TEMP%\RC-live-demo-audits\`).
+
+### Decisions
+
+| # | Finding | Decision | Why |
+| --- | --- | --- | --- |
+| 1 | High, step 3: a disconnect before Ollama sends response headers leaves the upstream request and the busy lock in place | **ACCEPT** | Real: the cancel only closed a response once one existed. Reproduced (new tests fail on the old code, below). |
+| 2 | Medium, step 2: the scorer passes contradictory answers (forecast figure, truncated window, receipts as base) | **ACCEPT** | Real: it looked for fragments anywhere. |
+| 3 | Medium, step 3: an upstream 502 with a non-JSON body makes `/health` return a bare HTTP 500 | **ACCEPT** | Real: `.json()` was called without checking status or shape. |
+| 4 | High, step 6 gate: all 10 recorded context answers took more than 60 s | **ACCEPT** | Tarek's decision of 13 December: speed both tabs up with the same shared changes and raise the cutoff to 120 s. Done below; timing stays a release gate for step 6. |
+| 5 | Low, notes: "94 s" lower bound is not in the run table | **ACCEPT** | The 94.1 s came from the separate step 3 API run, not from the run table. The three places now say 103–132 s (run table) and name the API run separately. |
+| – | Could not verify: an outbound connection to a Visual Studio telemetry endpoint stopped Codex's runs | Investigated | See "Outbound connections" below. |
+
+### 1. Cancel in every phase (app\server.py)
+
+- `CancelToken` now also holds the Ollama `httpx.Client` (`bind_client`). `set()` closes the open
+  response **and** the client. Closing the client closes its sockets, which ends a request that is
+  still connecting or waiting for response headers.
+- `_stream` sends with `client.send(..., stream=True)`; an error raised while the client is being
+  closed by a cancel becomes `Cancelled`. The response is closed in `finally`. The busy lock is
+  still released in the worker's `finally`, now within a second of the disconnect.
+- New fake: `SlowServer(header_delay=...)` in `tests\fake_ollama.py` accepts the request and sends
+  no status line or headers for that long, while noticing a hang-up at once.
+- New tests:
+  - `test_loop.py::test_cancel_before_response_headers_closes_the_connection`: the loop ends
+    within 3 s with `cancelled`, and the fake sees the connection close.
+  - `test_loop.py::test_cancel_set_before_the_client_exists_still_cancels`.
+  - `test_server.py::test_disconnect_before_ollama_headers_releases_the_lock`: real uvicorn on
+    127.0.0.1, the client leaves after `start` while Ollama has sent nothing. The upstream
+    connection closes within 5 s, the lock is free within 5 s, and the next question gets 200 and
+    `done` (not 409).
+- The existing mid-stream disconnect, first-byte and 409 tests still pass.
+
+### 2. Strict scorer (tests\score.py)
+
+An answer passes only when the figure, the period and the calculation are right **and nothing
+contradicts them**:
+
+- figure: 9.2M is stated and not labelled forecast, budget, target, plan or estimate. No other
+  money figure of 100,000 or more appears, except both operands 10.0M and 0.8M together.
+- period: July–September 2026 is stated. Every exact date is a Q3 2026 boundary (1 July,
+  30 September, 1 October as exclusive end). No other month, no other year.
+- calculation: invoices, then a subtraction word, then credit notes, in one sentence (or credit
+  notes "deducted from invoices", or the numbers). Fails on receipts, payments, cash or
+  collections as part of the sum (unless excluded), "invoices excluded", or "plus credit notes".
+- `score()` also returns `reasons`.
+
+Tests (`tests\test_score.py`, 41): the audit's three counter-examples, 15 more adversarial cases
+(competing or labelled figures, conflicting dates, wrong bases), the recorded Tab 1 answer, and 8
+correct wordings.
+
+Re-score of every earlier run log with a done record (27 logs, before this round):
+
+```
+logs with a done record: 27
+{('context', False): 1, ('lost', False): 13, ('context', True): 13}
+20261213-112703-515631-context.jsonl context False ['figure: SAR 9.2M is not stated', 'figure: competing figure(s) 300,000, 9,500,000, 9,800,000', 'period: July-September 2026 / Q3 2026 is not stated']
+```
+
+The one failing context log is a prompt-tuning run from before the shipped prompt (listed under
+"Prompt changes"). All 10 context rows of the old run table still pass; all lost rows fail.
+
+### 3. /health (app\server.py)
+
+`/api/tags` and `/api/ps` are read through one helper that checks the status, that the body is
+JSON, and that it holds a `models` list. Anything else is a structured 503 that names the path.
+Test: `test_health_bad_upstream_reply_is_a_structured_503`, 8 cases (502 with HTML, 200 not JSON,
+200 with a JSON list, 500) on each path.
+
+Proof that the new tests catch the old code (old `app\server.py` from c92c7f6 put back for one
+run, then restored; hash checked):
+
+```
+FAILED tests/test_server.py::test_disconnect_before_ollama_headers_releases_the_lock
+FAILED tests/test_loop.py::test_cancel_before_response_headers_closes_the_connection
+FAILED tests/test_server.py::test_health_bad_upstream_reply_is_a_structured_503[reply0-/api/tags]
+... (all 8 health cases)
+10 failed in 19.87s
+```
+
+### 4. Speed-up and the 120 s cutoff (Tarek's decision)
+
+The same changes for both tabs, in `app\prompts.py`:
+
+- Final answer: "in one sentence: the figure, the period it covers, and how you calculated it. If
+  you had to assume anything, add one short sentence saying what." (was "at most 3 sentences").
+- The period line is now "worked out from today's date".
+- The `run_sql` description gained SQL dialect help only, with placeholder names: one SELECT on
+  one line, names exactly as listed, `DATE 'YYYY-MM-DD'`, scalar subqueries to combine totals from
+  different tables (example with `table_a`/`table_b`), and "in a UNION ALL every column takes its
+  name from the first SELECT". Nothing about the business or what a column means.
+  `test_shared_prompt_and_tool_name_no_figure_measure_or_period` now also refuses any workbook
+  column name in the shared text.
+- `config.yaml`: `stage_cutoff_seconds: 120`.
+- `PLAN.md`: step 6 "under 120 seconds", audit "120-second cutoff", on stage "more than 120
+  seconds", and the decision paragraph of 13 December after "The recording stays as the backup."
+- `PROMPT_CODEX.md` step 6 said "30-second cutoff" (stale); now "120-second".
+
+What I tried (every run real, logs in `runs\`):
+
+| Variant | Tab 2 result | Warm time |
+| --- | --- | --- |
+| one sentence + SQL tips + "call run_sql at once, with no other text" | wrong: Q4 2025, SAR 9.6M | 152 s (cold prefix) |
+| same, without "with no other text" (2 runs) | wrong: Q4 2025, SAR 9.6M | 153 s cold, 61 s warm |
+| same + "worked out from today's date" (shipped) | **SAR 9.2M, July–September 2026** | 128 s cold, 67 s warm |
+
+Tab 1's answer changed with the shared wording, as an observation: it now adds invoices and bank
+receipts for 15 July–14 October (17,115,692), instead of invoices only (8,757,851).
+
+**20 alternating runs after the speed-up** (`audit\step-2-runs.md`; the earlier table is kept as
+`audit\step-2-runs-before-speedup.md`):
+
+```
+context: n=10 pass=10 steps=2 total=4708 sec 58.26-103.66 median 92.77 answers=1
+lost: n=10 pass=0 steps=2 total=3012 sec 61.56-77.76 median 66.2 answers=1
+20 of 20 logs match   (tests\check_run_logs.py: token sums = raw Ollama fields, fresh start)
+```
+
+Tab 2 now uses 1 query instead of 2 (no failed first query), 4,708 tokens instead of 7,263.
+Time depends on what ran before: about 58 s after another Tab 2 question, 92–104 s right after a
+Tab 1 question, because the two prompts share only their first part in Ollama's prompt cache. On
+stage Tab 2 follows Tab 1, so 90–105 s is the realistic figure: under 120 s.
+
+Request parity on the 20 new logs:
+
+```
+runs per mode: {'context': 10, 'lost': 10}
+identical first requests within each mode: True
+context system == lost system + context block: True
+everything else identical (model, options, tools, user message, think, keep_alive): True
+first messages are [system, user] in all 20: True
+```
+
+### 5. Outbound connections
+
+`tests\net_watch.ps1` samples every TCP connection every 0.5 s and records each new one to a
+non-loopback address with its process, parent and command line. It reads only. The committed CSVs keep process names and addresses but not the command lines of other programs.
+
+- During the full suite (`audit\net-watch-suite.csv`, 270 tests): no row from `python.exe` or
+  `ollama.exe`. All rows come from programs already running on the laptop: Edge WebView2, Chrome,
+  ChatGPT/Codex, Claude, Teams, Outlook, OneDrive, Microsoft Defender (MsSense, MpDlpService),
+  Intune, Windows services.
+- During a live model run (`audit\net-watch-model.csv`, 146 rows): no row from `python.exe` or
+  `ollama.exe`. Same kinds of programs.
+- Python packages: no telemetry client is installed. `opentelemetry-api` is present because
+  FastAPI requires it; it is the API only (no SDK, no exporter), so it sends nothing. DuckDB runs
+  with external access, extension install and autoload off, and its config locked (step 2).
+- Ollama: the `ollama.exe` server made no outbound connection during the model run. The tray app
+  `ollama app.exe` (default install) made none during either watch.
+- Headless browsers (step 4 check): they start with every host except 127.0.0.1 unresolvable and a
+  dead proxy, and their own probe to example.com fails.
+
+The "Visual Studio telemetry" endpoint (Application Insights) is used by many Microsoft programs
+running on this laptop (WebView2, Teams, Outlook, OneDrive, Defender). I can't tell which one
+Codex's reviewer saw, but nothing in the demo's process tree connects outside the laptop. No
+system setting was changed. An isolated run (outbound blocked, loopback allowed) would settle it
+for Codex.
+
+### 6. Parent folder baseline
+
+Codex confirmed PowerPoint saved `Modern_Data_Platforms_v8_Mixed.pptx` at 11:26:16 Riyadh time.
+Change confirmed by Tarek: his own PowerPoint save (relayed by the project coordinator).
+
+- `audit\baseline.txt` (step 0) is kept as it is.
+- New `audit\baseline-2026-12-13.txt` with the reason in its header.
+- `tests\parent_hashes.ps1 -Mode verify` now compares with the newest dated baseline;
+  `-Mode write -Note` writes a new dated file and never overwrites one.
+- `..\.claude\launch.json` appeared at 13:41: a preview config written by Tarek's own design tool,
+  not by this build. It was removed again before 14:20, so it is left out of the baseline and of
+  any mismatch reasoning.
+
+```
+Baseline: baseline-2026-12-13.txt
+Baseline content files: 21   Current content files: 21
+MATCH: every content file in the parent folder has the same size and SHA-256 as in baseline-2026-12-13.txt
+```
+
+### 7. Page (step 4) with the new prompt
+
+`tests\browser_check.py` rerun, both browsers, internet blocked:
+
+```
+== edge Edg/159.0.4402.55 non-local=0 probe=blocked: Failed to fetch overflow=[]
+lost: page 2709/303/3012/2 74.1s | log 2709/303/3012/2 74.03s
+context: page 4443/265/4708/2 90.7s | log 4443/265/4708/2 90.66s
+== chrome Chrome/158.0.8127.108 non-local=0 probe=blocked: Failed to fetch overflow=[]
+lost: page 2709/303/3012/2 64.9s | log 2709/303/3012/2 64.93s
+context: page 4443/265/4708/2 117.6s | log 4443/265/4708/2 117.56s
+```
+
+The Chrome Tab 2 run took 117.6 s, just under the cutoff, right after a Tab 1 run. Step 6 measures
+the spread properly.
+
+### Other files in this round
+
+- `README.md`, `CLAUDE.md` and `AGENTS.md` are new.
+- `PROMPT_CLAUDE_DESIGN.md` is the brief for the generic assistant UI.
+
+### Full suite
+
+```
+270 passed, 1 warning (Starlette testclient deprecation, as before)
+```

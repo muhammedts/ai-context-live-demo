@@ -4,7 +4,7 @@ ollama_host: http://127.0.0.1:11434
 step_limit: 6              # max model calls per question
 demo_date: 2026-10-15      # "last quarter" = July to September 2026
 port: 8765                 # the app binds to 127.0.0.1 only
-stage_cutoff_seconds: 60   # Tarek's decision 12 Dec 2026: warm answer must finish within 60 s, else press R (replay)
+stage_cutoff_seconds: 120  # Tarek's decision 13 Dec 2026 (was 60 on 12 Dec): warm answer must finish within 120 s, else press R (replay)
 
 options:                   # sent to Ollama /api/chat as "options"
   temperature: 0

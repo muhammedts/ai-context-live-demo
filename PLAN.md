@@ -52,6 +52,8 @@ The model name is one line in a config file. A dedicated graphics card makes the
 
 Decision (12 December 2026): the presentation laptop (i7-1165G7, Iris Xe, 32 GB) measured about 6 tokens per second on `qwen3.5:4b`, under the 8 tokens per second target. Tarek chose to keep the 4B on this laptop and allow up to 60 seconds per answer, with short answers and the live steps narrated as they appear. The recording stays as the backup.
 
+Decision (13 December 2026): step 2 measured warm Tab 2 answers at 94 to 132 seconds. Tarek chose to speed both tabs up with the same shared changes (one-sentence final answers, clearer table hints in the tool description) and to raise the cutoff to 120 seconds, narrating each query as it appears.
+
 Settings that keep a live demo stable: temperature 0, a fixed seed, a limit of 400 output tokens per step, and the model loaded into memory before the talk with `keep_alive` set to 2 hours.
 
 ## Architecture
@@ -266,10 +268,10 @@ Audit step 5. Confirm the "Recorded run" label always shows in replay and cannot
 ### Step 6: Rehearsal report
 
 - Build: `tests\rehearsal.py` runs the three preset questions 10 times in each tab on the presentation laptop, alternating which tab goes first, and writes `audit\rehearsal.md`: answers, steps, tokens and seconds, with the median and the worst case.
-- Done when: Tab 2 passes the scorer in every run, the worst-case time per answer (warm model) is under 60 seconds (the same cutoff as on stage), and the report records tokens, cached tokens, steps and time for both tabs exactly as they came out.
+- Done when: Tab 2 passes the scorer in every run, the worst-case time per answer (warm model) is under 120 seconds (the same cutoff as on stage), and the report records tokens, cached tokens, steps and time for both tabs exactly as they came out.
 
 ```text
-Audit step 6. Rerun tests\rehearsal.py on the presentation laptop and compare with audit\rehearsal.md. Confirm the 60-second cutoff, the alternating run order, and that tokens, cached tokens, steps and time are reported as measured, with no result left out. Give a final verdict: is this safe to run live? List the three most likely ways it fails on stage and what the presenter should do for each.
+Audit step 6. Rerun tests\rehearsal.py on the presentation laptop and compare with audit\rehearsal.md. Confirm the 120-second cutoff, the alternating run order, and that tokens, cached tokens, steps and time are reported as measured, with no result left out. Give a final verdict: is this safe to run live? List the three most likely ways it fails on stage and what the presenter should do for each.
 ```
 
 ## On stage
@@ -285,7 +287,7 @@ The demo adds about 3 minutes to a talk of about 22 minutes, which fits the 30-m
 Three safeguards for a live run:
 
 - Start `run_demo.bat` 10 minutes before the talk and ask the question once in each tab, so the model is warm.
-- If an answer takes more than 60 seconds, press R. The recorded run plays with its label, and Tarek says it is a recording from this laptop.
+- If an answer takes more than 120 seconds, press R. The recorded run plays with its label, and Tarek says it is a recording from this laptop.
 - Keep the laptop on power and close other heavy programs. A model on battery saver runs at half speed.
 
 ## Open decisions

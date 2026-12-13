@@ -1,0 +1,33 @@
+﻿# Baseline of the parent event folder, excluding live-demo\
+# Root: D:\Cowork\RC_events\Modern Data Platforms Building an AI-Ready Data Foundation
+# Created: 2026-12-13T13:42:00.3024818+03:00
+# Format: SHA256<TAB>SizeBytes<TAB>RelativePath
+# Office lock files (~$*) are listed but not hashed.
+# Why a new baseline: on 13 December 2026 at 11:26:16 (Riyadh time) PowerPoint saved Modern_Data_Platforms_v8_Mixed.pptx
+# in the parent folder (16,733,174 -> 17,265,996 bytes; SHA-256 D005EDD1... -> C8D4FC08...). Codex's steps 2-3 audit confirmed the save
+# from the file and Office metadata. Change confirmed by Tarek: his own PowerPoint save (relayed by the project coordinator).
+# Nothing in live-demo writes to the parent folder. audit\baseline.txt (step 0) is kept unchanged; later audits compare against this newer file.
+# The other 20 files of baseline.txt are unchanged. .claude\launch.json (a preview config that Tarek's own design tool
+# created at 13:41 and removed again before 14:20) is left out: it was transient and not part of the event files.
+OFFICE-LOCK-FILE-NOT-HASHED	165	~$Modern_Data_Platforms_v8_Mixed.pptx
+0976D0AB565985DC734E60ED8FDDE80F0DA449E554FED3C14748357687C7CAE7	604529	Archive\Modern Data Platforms Building an AI-Ready Data Foundation.pptx
+6AF0F6C8784C011C05F39168D8B1C41DA3F13F8DB5B7D22921C820721FEC549D	13735691	Archive\Modern_Data_Platforms_AI_Ready_Data_Foundation.pptx
+8764F9B15A2D5A76E41A59FFC4804972E4C6572874D4C9B232F0CD63A2E6BC8B	13825695	Archive\Modern_Data_Platforms_AI_Ready_Data_Foundation_v2.pptx
+80FFA6D74BD170C716459CF1079C21E88D9415524094E79542A5DF391600EA40	13297191	Archive\Modern_Data_Platforms_AI_Ready_Data_Foundation_v3.pptx
+91099C5288081AAB5A2EB234375C344E37DC22690DCAAD602DB8C91E03B5C40D	13224991	Archive\Modern_Data_Platforms_AI_Ready_Data_Foundation_v4.pptx
+981BC3C2638DA86FA76B66892FCD80ED8228A4775EE655F0DF941452D5DD74EF	13209125	Archive\Modern_Data_Platforms_AI_Ready_Data_Foundation_v5.pptx
+59E4DD262F7A1B4AE48B21FA86158AC6793DF0F24FA941357047F1A2739D5BAA	17397	Archive\Modern_Data_Platforms_Speaker_Notes.docx
+467DBF008BAEC12EF46FC1587A3045DE88C22A1CF51E24D229B1C59DA3D242A3	33010	Archive\Modern_Data_Platforms_Speaker_Notes_v7.docx
+FB9452B923D56D67891C5828680632400BDCADD7172AAF97474237C460418CD9	17295487	Archive\Modern_Data_Platforms_v6_Dark.pptx
+C8D6FFCE2279E67350103200B38B600FC883E5688811B1BC3CD7631969FF5D95	14676975	Archive\Modern_Data_Platforms_v6_Light.pptx
+899706E7D5937858C7EE3298386C08A7965711A5DA8C61791345682277F9DE2D	16797359	Archive\Modern_Data_Platforms_v6_Mixed.pptx
+AD0CB582F84E69564937A3FF75F2ABAA603FE83DBF50A9B21CC4FE08A93367AD	17287612	Archive\Modern_Data_Platforms_v7_Dark.pptx
+F53CFBE7CE2C54E336C0D181DB1796F199E2ED96016FCF47405DCD8B680872CA	14668883	Archive\Modern_Data_Platforms_v7_Light.pptx
+A646CFC100BBD4CFFABA7DA8D280E280210CCB9EADA0EDD5C5342B5F26CB1800	17267134	Archive\Modern_Data_Platforms_v7_Mixed.pptx
+5E878E179BC503CE20E6D9CEB6E4ED5ABDF18781900F55220CC91F9D43C66608	78637	Archive\RC_Modern_Data_Platforms_Talk_Options.pptx
+4A11C6CECC78351B60C22EA563D2AF30ADF409A1A849E9AEBABD5517B226B063	1215136	Archive\Slide concepts Modern Data Platforms talk.pptx
+43137D685DA17D05D7169A6325F70A6E65AEC3DBC13C709DD766D54AE6573341	12788164	Archive\Talk_Ideas_Claude.pptx
+87FA20F6547E20597BA942B65542F2596B4C1A1E5CBB11E59A192AEE743A88F1	16868	Modern_Data_Platforms_Speaker_Notes_v8.docx
+C91A230D465CEDAEB3AD5478F3ED29DAC762A701C1BE40D03590855817C731FC	17283642	Modern_Data_Platforms_v8_Dark.pptx
+0F0D0ADCB18CA9B889B31D2BBF4692522386BADEFDD9F09C3F39AE3B740C3432	14665091	Modern_Data_Platforms_v8_Light.pptx
+C8D4FC082DCA01962DE8B58A3627DAB433A5A4FEE9D631DC204FBCC6DC7C1BCB	17265996	Modern_Data_Platforms_v8_Mixed.pptx

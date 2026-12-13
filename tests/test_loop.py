@@ -56,8 +56,11 @@ def test_shared_prompt_and_tool_name_no_figure_measure_or_period():
                  "july", "september", "9.2", "9,2", "million", "sar", "riyal", "inv_hdr", "cn_hdr", "rcpt",
                  "wrong", "vague", "guess", "unsure"]:
         assert not re.search(rf"\b{re.escape(word)}\b", text), word
-    # The only numbers in the instructions: "3 sentences", "200 rows", and the YYYY-MM-DD date format.
-    assert sorted(set(re.findall(r"\d+", text))) == ["200", "3"]
+    # The only number in the instructions: "200 rows" (dates are written as YYYY-MM-DD).
+    assert sorted(set(re.findall(r"\d+", text))) == ["200"]
+    # The tool's SQL tips use placeholder names only, never a workbook table or column.
+    for name in ["amt_lc", "doc_dt", "cust_id", "sts", "inv_no", "seg", "segment"]:
+        assert not re.search(rf"\b{name}\b", text), name
 
 
 def test_both_prompts_get_the_demo_date():
@@ -239,6 +242,32 @@ def test_cancel_while_waiting_for_the_first_byte_closes_the_connection(demo):
         assert not t.is_alive() and time.time() - t0 < 3
         assert events[-1]["type"] == "error" and events[-1]["code"] == "cancelled"
         assert srv.disconnected.wait(3)
+
+
+def test_cancel_before_response_headers_closes_the_connection(demo):
+    """Steps 2-3 audit: Ollama has not even sent its status line yet (e.g. loading the model)."""
+    with SlowServer(header_delay=30) as srv:
+        demo.client_factory = srv.factory()
+        cancel, events = CancelToken(), []
+        t = threading.Thread(target=lambda: events.extend(demo.ask(QUESTION, "context", cancel)))
+        t.start()
+        assert srv.connected.wait(10)
+        time.sleep(0.5)
+        t0 = time.time()
+        cancel.set()
+        t.join(5)
+        assert not t.is_alive() and time.time() - t0 < 3, "the loop kept waiting for Ollama's headers"
+        assert events[-1]["type"] == "error" and events[-1]["code"] == "cancelled"
+        assert srv.disconnected.wait(3), "the Ollama connection stayed open"
+
+
+def test_cancel_set_before_the_client_exists_still_cancels(demo):
+    with SlowServer(header_delay=30) as srv:
+        demo.client_factory = srv.factory()
+        cancel = CancelToken()
+        cancel.set()
+        events = list(demo.ask(QUESTION, "lost", cancel))
+        assert events[-1]["code"] == "cancelled" and srv.requests == 0
 
 
 # ---------------------------------------------------- localhost only
