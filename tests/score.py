@@ -323,7 +323,8 @@ def check_period(t: str) -> list[str]:
 SUB = r"(?:minus|less|subtract\w*|deduct\w*|net of|after\s+(?:removing|deducting|subtracting)|\s-\s)"
 CREDIT = r"credit[\s-]*notes?"
 CALC_ORDER = re.compile(r"\binvoic\w*\b.{0,80}?" + SUB + r".{0,50}?\b" + CREDIT + r"\b")
-CALC_FROM = re.compile(r"\b" + CREDIT + r"\b.{0,40}?\b(?:subtracted|deducted|removed|taken)\b.{0,15}?\bfrom\b.{0,25}?\binvoic")
+CALC_FROM = re.compile(r"\b" + CREDIT + r"\b.{0,40}?\b(?:subtracted|deducted|removed|taken)\b.{0,15}?\bfrom\b.{0,25}?\binvoic"
+                       r"|\b(?:subtracting|deducting|removing)\b.{0,25}?\b" + CREDIT + r"\b.{0,50}?\bfrom\b.{0,25}?\binvoic")
 CALC_NUMBERS = re.compile(
     r"10(?:\.0)?\s*(?:m|mn|million)\b\s*(?:-|minus|less)\s*(?:sar\s*)?0?\.8\s*(?:m|mn|million)\b"
     r"|10,000,000\s*(?:-|minus|less)\s*(?:sar\s*)?800,000\b"

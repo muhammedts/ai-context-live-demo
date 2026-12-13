@@ -313,3 +313,12 @@ def test_date_reaudit_contradictory_periods_fail(period):
 def test_date_reaudit_valid_periods_pass(period):
     s = score(_answer(period))
     assert s["passed"], s["reasons"]
+
+
+def test_subtracting_credit_notes_from_invoices_is_the_right_calculation():
+    s = score("Revenue for Q3 2026 (July 1 to September 30, 2026) was SAR 9.2M, calculated by subtracting the total "
+              "credit notes issued during that quarter from the total invoiced sales.")
+    assert s["passed"], s["reasons"]
+    s = score("Revenue for Q3 2026 was SAR 9.2M, calculated by subtracting invoices from credit notes.")
+    assert not s["passed"]
+

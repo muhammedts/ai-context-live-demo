@@ -15,10 +15,7 @@
     "POST http://127.0.0.1:8765/ask",
     "GET http://127.0.0.1:8765/health",
     "GET http://127.0.0.1:8765/health",
-    "GET http://127.0.0.1:8765/health",
-    "GET http://127.0.0.1:8765/health",
     "POST http://127.0.0.1:8765/ask",
-    "GET http://127.0.0.1:8765/health",
     "GET http://127.0.0.1:8765/health",
     "GET http://127.0.0.1:8765/health",
     "GET http://127.0.0.1:8765/health"
@@ -41,77 +38,79 @@
   "runs": {
     "lost": {
       "page": {
-        "answer": "The revenue for the last quarter (July 15, 2026 to October 14, 2026) was 17,115,692. This figure is calculated by summing the `AMT_LC` from both the `INV_HDR` and `RCPT` tables for all transactions within that period.",
-        "input": 2709,
-        "output": 303,
-        "total": 3012,
+        "answer": "The revenue for the last quarter (July 15, 2026, to October 14, 2026) was 1,134,282. This figure is calculated by summing the `AMT_LC` from the `RCPT` table for invoices that have a valid receipt within this period.",
+        "input": 2684,
+        "output": 277,
+        "total": 2961,
         "steps": 2,
         "queries": 1,
-        "page_seconds": 124.2,
-        "stats_line": "2,709 input · 303 output · 3,012 total tokens · 2 steps · 124.2 s",
+        "page_seconds": 66.5,
+        "stats_line": "2,684 input · 277 output · 2,961 total tokens · 511 new (not from cache) · 2 steps · 66.5 s",
         "tool_label": "Ran 1 query",
         "mode_tag": "Data only",
         "compare": {
-          "total": 3012,
+          "total": 2961,
           "steps": 2,
-          "seconds": 124.2
+          "seconds": 66.5
         }
       },
       "server_log_done": {
-        "t": 1797162438.584,
+        "t": 1797174483.846,
         "kind": "done",
         "type": "done",
         "mode": "lost",
         "model": "qwen3.5:4b",
-        "answer": "The revenue for the last quarter (July 15, 2026 to October 14, 2026) was 17,115,692. This figure is calculated by summing the `AMT_LC` from both the `INV_HDR` and `RCPT` tables for all transactions within that period.",
+        "answer": "The revenue for the last quarter (July 15, 2026, to October 14, 2026) was 1,134,282. This figure is calculated by summing the `AMT_LC` from the `RCPT` table for invoices that have a valid receipt within this period.",
         "stop_reason": "answer",
         "queries": 1,
-        "input": 2709,
-        "output": 303,
-        "total": 3012,
-        "cached": 2301,
+        "input": 2684,
+        "output": 277,
+        "total": 2961,
+        "cached": 2450,
+        "new": 511,
         "steps": 2,
-        "seconds": 123.87,
-        "log": "D:\\Cowork\\RC_events\\Modern Data Platforms Building an AI-Ready Data Foundation\\live-demo\\runs\\20261213-144514-600927-lost.jsonl"
+        "seconds": 66.46,
+        "log": "D:\\Cowork\\RC_events\\Modern Data Platforms Building an AI-Ready Data Foundation\\live-demo\\runs\\20261213-180657-382950-lost.jsonl"
       },
-      "wall": 124.2
+      "wall": 67.4
     },
     "context": {
       "page": {
-        "answer": "Revenue for the last quarter (July 1, 2026 to September 30, 2026) was SAR 9.2M, calculated as total invoices minus credit notes in that period.",
-        "input": 4443,
-        "output": 265,
-        "total": 4708,
+        "answer": "The revenue for the last quarter (July 1, 2026 to September 30, 2026) was 9.2 million SAR. This was calculated by summing all invoice amounts in that period and subtracting the total credit note amounts from the same period.",
+        "input": 2632,
+        "output": 209,
+        "total": 2841,
         "steps": 2,
         "queries": 1,
-        "page_seconds": 107.9,
-        "stats_line": "4,443 input · 265 output · 4,708 total tokens · 2 steps · 107.9 s",
+        "page_seconds": 69.5,
+        "stats_line": "2,632 input · 209 output · 2,841 total tokens · 1,350 new (not from cache) · 2 steps · 69.5 s",
         "tool_label": "Ran 1 query",
         "mode_tag": "Data + business glossary",
         "compare": {
-          "total": 4708,
+          "total": 2841,
           "steps": 2,
-          "seconds": 107.9
+          "seconds": 69.5
         }
       },
       "server_log_done": {
-        "t": 1797162547.385,
+        "t": 1797174555.434,
         "kind": "done",
         "type": "done",
         "mode": "context",
         "model": "qwen3.5:4b",
-        "answer": "Revenue for the last quarter (July 1, 2026 to September 30, 2026) was SAR 9.2M, calculated as total invoices minus credit notes in that period.",
+        "answer": "The revenue for the last quarter (July 1, 2026 to September 30, 2026) was 9.2 million SAR. This was calculated by summing all invoice amounts in that period and subtracting the total credit note amounts from the same period.",
         "stop_reason": "answer",
         "queries": 1,
-        "input": 4443,
-        "output": 265,
-        "total": 4708,
-        "cached": 3172,
+        "input": 2632,
+        "output": 209,
+        "total": 2841,
+        "cached": 1491,
+        "new": 1350,
         "steps": 2,
-        "seconds": 107.88,
-        "log": "D:\\Cowork\\RC_events\\Modern Data Platforms Building an AI-Ready Data Foundation\\live-demo\\runs\\20261213-144719-502205-context.jsonl"
+        "seconds": 69.49,
+        "log": "D:\\Cowork\\RC_events\\Modern Data Platforms Building an AI-Ready Data Foundation\\live-demo\\runs\\20261213-180805-938478-context.jsonl"
       },
-      "wall": 108.1
+      "wall": 69.9
     }
   },
   "states": {
@@ -122,7 +121,7 @@
     ],
     "stop": [
       "stopped",
-      "Stopped · 4.1 s",
+      "Stopped · 4.0 s",
       true
     ],
     "busy": [
@@ -145,7 +144,7 @@
     ],
     "data_view": [
       "demo_data.xlsx",
-      7,
+      8,
       "400 rows · data sheet: both modes can query it · the assistant can only read, never change"
     ]
   },
