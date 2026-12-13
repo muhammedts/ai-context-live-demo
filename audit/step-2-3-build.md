@@ -794,3 +794,33 @@ net_check result: OK (command passed; no connection from its tree seen)         
 
 The other processes with connections in that time (Chrome, Edge WebView, ChatGPT, Claude, Codex,
 Explorer, Defender, OneDrive, Teams, Intune...) are programs already open on the laptop.
+
+## Fixes (date-scorer re-audit)
+
+Codex re-audited step 2 at 9244761 ([audit/step-2-reaudit-date-scorer.md](step-2-reaudit-date-scorer.md),
+copied unchanged, SHA-256 `F5C40EE93945DEF2C29E11A253F61FC2C8D801B5DC0DF21B66BF2620A750D63D`). FAIL: 42 of 48
+independent date cases right.
+
+| # | Finding | Decision | What I changed |
+| --- | --- | --- | --- |
+| 1 | `July 1, '25 to September 30, '25` and `07/15/2026–09/29/2026` pass next to "Q3 2026" | **ACCEPT** | The period check in `tests\score.py` is rewritten around one function, `find_dates()`, that returns every date in the answer as a span with its readings, in text order: numeric dates (any of `/ . -`, year first or last, 2- or 4-digit year) found without look-arounds, so two dates joined by a dash (`07/15/2026-09/29/2026`, `2026-07-01-2026-09-29`) are two dates; month-name dates with an optional year, including `'25`; both ends of day ranges. Before parsing, all Unicode dashes become `-`, no-break and thin spaces become spaces, curly apostrophes become `'`. Every reading of every date must be 1 July, 30 September or an explicitly exclusive 1 October, and every year (`2025`, `'25`, a date's own year) must be 2026. |
+| 2 | `from September 30 back to July 1` and `on September 30 only` pass | **ACCEPT** | The stated period is now checked as an interval, not date by date: when the answer gives any date, the first one must be 1 July and a later one 30 September (or 1 October, exclusive). Partial ranges, reversed ranges, a start or end alone, and single days fail even next to a correct "Q3 2026". |
+| 3 | `07/01/2026 to before 10/01/2026, dates in MM/DD/YYYY` and `July 1 to October 1, 2026 (exclusive)` fail | **ACCEPT** | A declared order (`MM/DD/YYYY`, `DD/MM`, "month first", "day first") settles numeric dates whose day and month could be swapped; without it or proof from another date, they still fail. A date's span includes its year, so "(exclusive)" after ", 2026" binds to 1 October. |
+| 4 | Fail closed | **ACCEPT** (coordinator) | Anything that still looks like a date after parsing (`7/1`, `2026-07`, a month name followed by a number) makes the period fail with "looks like a date but could not be read". |
+| 5 | `net_check.ps1` picked `netstat` although it returned no rows in Codex's sandbox | **ACCEPT** | The preflight now opens a loopback listener, connects to it, and accepts a connection source only if it shows that exact connection owned by the script. If no source shows it: exit 3, "cannot observe". On this laptop both sources pass that check (`-Preflight` and `-Preflight -Source fallback`: OK). In Codex's sandbox `netstat` returned zero rows even with a known connection open, so there the network check is a recorded verification gap; the pytest result stays separate from it. |
+
+The report gives 6 of its 48 cases word for word (the four false passes and two false fails) and
+describes the rest by kind. All six are tests now, with its representative cases and more of each kind
+(en/em dash and hyphen joined ranges, curly apostrophe years, thin spaces, ISO joined ranges, a start
+alone, year-month only, no year): 26 new tests, 171 scorer tests in all.
+
+```powershell
+.\.venv\Scripts\python.exe -B -m pytest -q -p no:cacheprovider tests\test_score.py
+.\.venv\Scripts\python.exe -B -m pytest -q -p no:cacheprovider
+```
+
+`171 passed in 0.27s` and `401 passed, 1 warning in 40.05s`.
+
+Re-score: the 20-run table gives context 10 of 10 pass, data only 0 of 10 (unchanged). Every log with a
+final answer: context 30 of 35, data only 0 of 31; the context failures are the same four pre-shipping
+tuning runs plus one step 5 recording of the cash question, which the revenue scorer is not meant for.
