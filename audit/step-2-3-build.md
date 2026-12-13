@@ -979,3 +979,20 @@ Tarek: "remove the recommendations, i will write it to be more transpernt". He t
 - Tests: `test_the_page_shows_no_suggested_questions`; `test_every_preset_question_has_a_scorer` now reads `config.yaml`. `tests\browser_check.py` types the first question, as on stage, instead of clicking a chip.
 - PLAN.md ("What the audience sees", step 4 and 5 text, the on-stage table) and README (the on-stage table) now say Tarek types the question.
 - Page check (`tests\browser_check.py --browser edge`, app on 8765): empty state has 0 chips and shows the hint; 0 of 28 matching cases wrong in the browser; no overflow at 1920x1080 or 1280x720; 0 non-local requests. Console errors are the check's own deliberate cases: health 503 while the model loads, the blocked internet probe, busy 409, and the over-long question's 422. Screens and report: `audit\step-4-screens\`.
+
+## Fixes (step 2-5 re-audit 2, at 5347a91)
+
+Codex's report, copied unchanged: [audit/step-2-5-reaudit-2.md](step-2-5-reaudit-2.md) (SHA-256
+75e1c66ec43737109bc9a075304abb5c6d7ba77d7806ff733804afbdea8a8e76, matches the original in
+`%TEMP%\RC-live-demo-audits\reaudit-2-5-next-1797190878732\`).
+
+| # | Finding | Decision | Fix |
+|---|---|---|---|
+| 1 | High: competing amounts in words passed ("nine million Saudi riyals", "nine hundred ninety-nine Saudi riyals"); "The figure above is for comparison only." passed | ACCEPT | `words_to_number()` and `word_money()` read English number words: units, tens, hundred, thousand, million, billion, "point", "half a million", "a quarter million" and "dozen". A word amount counts as money when a currency word is next to it or it has a scale word. One the parser cannot read counts as an unreadable competing amount, so the check fails closed. `retracted()`: a sentence anywhere that calls a figure a comparison or reference ("the figure above is for comparison only", "the actual total was ...") fails the answer, in every scorer. Ordinary words ("two steps", "one query") still pass. |
+| 2 | High: `SUM(DISTINCT AMT_LC)` passed (the probe used unique amounts) | ACCEPT | New probe table (`tests\sql_evidence.py`). Every table has two in-period documents with the same amount. Invoices have every status (PD, OP, PT), credit notes several reasons, and invoice I5 has two credit notes and two receipts in Q3 (a join fan-out trap). There is a second customer for segment and region filters, plus the date-boundary and wrong-date-column rows as before. `tests\test_sql_evidence.py` documents the mistake classes with one wrong query each: 46 queries in all, including SUM(DISTINCT), COUNT, AVG, MIN, MAX, each date bound, no date filter, the wrong date column, both dates, fan-out joins, status, reason, segment and region filters, the wrong sign, wrong tables and revenue instead. Each must give another number on the probe and be refused as evidence; 7 right variants must give the metric. |
+| 3 | Medium: revenue accepted "Invoices totaled SAR 9.2M as revenue fell" when 9.2M is repeated | ACCEPT | Every statement of 9.2M outside the calculation must have revenue as its subject (`subject_role()`: the role word right after the figure, else the first role word of its sentence). Valid repeats ("... = SAR 9.2M", "Revenue for invoices dated ... was SAR 9.2M") still pass. |
+| 4 | Low: decimals compared as floats (a cell 0.0000000000000001 off passed) | ACCEPT | Cells and logged text are compared as exact `Decimal` values with the whole-riyal metric. A tiny fraction, ".5" or an extra digit fails (tests). |
+
+Tests: 146 new (`tests\test_sql_evidence.py` and the re-audit 2 block of `tests\test_score_audit_grid.py`).
+Full suite: `721 passed`. Every recorded run re-scored unchanged. Revenue: Data + Context 20/20, Data only
+0/20. Cash: 3/3 (0/3 on text alone) and 0/3. Credit notes: 3/3 and 0/3.

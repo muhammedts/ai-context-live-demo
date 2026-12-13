@@ -190,3 +190,44 @@ def test_credit_context_figures_in_the_wrong_role_fail(tail):
 def test_credit_context_figures_in_their_roles_pass(tail):
     a = "Credit notes reduced revenue by SAR 0.8M for Q3 2026, summing credit notes by their own document date." + tail
     assert score_credit(a)["passed"], score_credit(a)["reasons"]
+
+
+# ---------------------------------------------------------------- Codex re-audit 2 (13 Dec 2026)
+
+@pytest.mark.parametrize("kind", KINDS)
+@pytest.mark.parametrize("tail", [
+    " The actual total was nine million Saudi riyals.",
+    " A competing total was nine hundred ninety-nine Saudi riyals.",
+    " Another half a million riyals came in.",
+    " The other figure is two point five million.",
+    " Another twelve thousand SAR was found.",
+    " A further one hundred and twenty thousand riyals.",
+    " The figure above is for comparison only.",
+    " The actual reduction was different.",
+])
+def test_amounts_in_words_and_retractions_fail(kind, tail):
+    f, v, stem, calc, *_ = CASES[kind]
+    assert not f(stem + calc + tail)["passed"], stem + calc + tail
+
+
+@pytest.mark.parametrize("kind", KINDS)
+@pytest.mark.parametrize("tail", [" It took two steps and three queries.", " One query was enough."])
+def test_ordinary_number_words_still_pass(kind, tail):
+    f, v, stem, calc, *_ = CASES[kind]
+    s = f(stem + calc + tail)
+    assert s["passed"], (stem + calc + tail, s["reasons"])
+
+
+def test_revenue_repeated_in_the_role_of_invoices_fails():
+    a = "Revenue was SAR 9.2M for Q3 2026, calculated as invoices minus credit notes. Invoices totaled SAR 9.2M as revenue fell."
+    assert not score(a)["passed"]
+
+
+@pytest.mark.parametrize("a", [
+    "Revenue was SAR 9.2M for Q3 2026: invoices SAR 10.0M minus credit notes SAR 0.8M = SAR 9.2M.",
+    "Revenue for invoices dated 1 July to 30 September 2026 was SAR 9.2M: invoices minus credit notes.",
+    "Revenue was nine point two million riyals for Q3 2026, calculated as invoices minus credit notes.",
+])
+def test_revenue_valid_repeats_and_words_pass(a):
+    s = score(a)
+    assert s["passed"], s["reasons"]
