@@ -49,6 +49,7 @@
       bad_request: 'The question was not accepted: it is empty or longer than 500 characters.',
       network: 'The local app is not reachable. Is it still running?',
       stream_ended: 'The connection to the local app ended before an answer arrived.',
+      replay_only: 'Live answers are off on this laptop right now (cloud features could not be proven off). Press R to play the recorded run.',
       recorded_unavailable: 'The recorded run could not be played: it is missing or was changed after it was saved.',
       fallback: 'Something went wrong on this laptop. Please retry.'
     },
@@ -383,7 +384,7 @@
   }
   function setHealth(h) {
     DEMO.health = h || {};
-    var s = h && h.ok ? 'ready' : (h && h.ollama && h.pulled ? 'loading' : 'offline');
+    var s = h && h.ok ? 'ready' : (h && h.replay_only ? 'replay only' : (h && h.ollama && h.pulled ? 'loading' : 'offline'));
     ui.status.dataset.state = s;
     ui.statusText.textContent = s;                       // the markup supplies the word "Model"
     if (h && h.model) { DEMO.config.model = h.model; ui.modelName.textContent = h.model; }
@@ -830,7 +831,8 @@
     setHealth(DEMO.health);
     setMode(params.get('mode') === 'context' ? 'context' : 'lost');
     refreshHealth();
-    setInterval(refreshHealth, 30000);
+    var healthTick = 0;                                  // every 5 s until the model is ready, then every 30 s
+    setInterval(function () { if (ui.status.dataset.state !== 'ready' || ++healthTick % 6 === 0) refreshHealth(); }, 5000);
     loadWorkbook();
     loadRecorded();
 

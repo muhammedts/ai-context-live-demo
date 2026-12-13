@@ -400,6 +400,9 @@ class AppState:
     demo_factory = None  # tests replace this
     cfg_overrides: dict = {}  # from the command line (port, Ollama address) for run_demo and tests
     replay_dir: Path = ROOT / "replay"
+    # run_demo starts the app replay-only when it cannot prove the serving Ollama has cloud features
+    # off: no live question reaches any Ollama, recorded runs still play.
+    replay_only: str = ""
 
 
 STATE = AppState()
@@ -423,6 +426,9 @@ app = FastAPI(title="Live Graduate demo", lifespan=lifespan, docs_url=None, redo
 async def ask(req: AskRequest, request: Request):
     if not req.question.strip():
         return JSONResponse({"error": "the question is empty"}, status_code=422)
+    if STATE.replay_only:
+        off = {"type": "error", "code": "replay_only", "message": f"live answers are off: {STATE.replay_only}"}
+        return Response(sse(off), status_code=503, media_type="text/event-stream")
     if not STATE.busy.acquire(blocking=False):
         busy = {"type": "error", "code": "busy",
                 "message": "another question is still running; wait for it to finish, then ask again"}
@@ -503,6 +509,9 @@ def health():
     cfg = demo.cfg
     model = cfg["model"]
     out = {"ok": False, "ollama": False, "model": model, "pulled": False, "loaded": False, "message": ""}
+    if STATE.replay_only:   # never contacts Ollama
+        out.update(replay_only=True, message=f"Replay only: live answers are off ({STATE.replay_only})")
+        return JSONResponse(out, status_code=503)
     def models(client: httpx.Client, path: str) -> list[dict]:
         """GET an Ollama list; any bad status or shape becomes a clear message, never a bare 500."""
         r = client.get(path, timeout=3.0)
@@ -567,11 +576,14 @@ def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description="Run the demo app on 127.0.0.1.")
     ap.add_argument("--port", type=int, help="app port (default: config.yaml port)")
     ap.add_argument("--ollama-host", help="loopback Ollama address (default: config.yaml ollama_host)")
+    ap.add_argument("--replay-only", metavar="REASON", help="live answers off (recorded runs only), with the reason shown")
     a = ap.parse_args([] if argv is None else argv)
     if a.ollama_host:
         STATE.cfg_overrides["ollama_host"] = require_loopback(a.ollama_host)
     if a.port:
         STATE.cfg_overrides["port"] = a.port
+    if a.replay_only:
+        STATE.replay_only = a.replay_only
     cfg = {**load_config(), **STATE.cfg_overrides}
     uvicorn.run(app, host=HOST, port=int(cfg["port"]), log_level="info")
 

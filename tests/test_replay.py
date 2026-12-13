@@ -135,3 +135,16 @@ def test_missing_record_is_404(client):
 def test_cli_overrides_must_stay_on_loopback():
     with pytest.raises(ValueError):
         server.require_loopback("http://192.168.1.5:11434")
+
+def test_replay_only_mode_refuses_live_questions_and_never_calls_ollama(client, monkeypatch):
+    """run_demo starts the app with --replay-only when cloud-off cannot be proven (step 5 audit)."""
+    monkeypatch.setattr(server.STATE, "replay_only", "cloud-off not proven")
+
+    def no_ollama(*a, **k):
+        raise AssertionError("replay-only mode must not contact Ollama")
+    monkeypatch.setattr(server.STATE.demo, "client_factory", no_ollama)
+    r = client.post("/ask", json={"question": "What was our revenue last quarter?", "mode": "context"})
+    assert r.status_code == 503 and '"code": "replay_only"' in r.text
+    h = client.get("/health")
+    assert h.status_code == 503 and h.json()["replay_only"] is True and "Replay only" in h.json()["message"]
+    assert client.get("/recorded").status_code == 200

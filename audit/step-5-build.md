@@ -64,3 +64,41 @@ never closes the tray Ollama, and the default answer is now no (`[y/N]`). Since 
 - The cable-out test (Tarek, checklist above).
 - Chrome runs of the two browser checks (Edge only this time).
 - Cleanup (`audit\cleanup-proposal.md`): nothing moved; waiting for Tarek's OK.
+
+## Fixes (step 2-5 audit, at 6b36e4c)
+
+Codex's report, copied unchanged: [audit/step-2-5-audit.md](step-2-5-audit.md) (SHA-256
+41c30d96…5735c, matches the original). Step 2 findings are fixed on main (see
+`audit\step-2-3-build.md`, "Fixes (step 2-5 audit)") and merged here; the 6 recordings re-score as
+before under the stricter scorers with their own queries (3 Data + Context pass, 3 Data only fail).
+
+| # | Finding | Decision | Fix |
+|---|---|---|---|
+| 4 | The second start launched another Ollama on the same port (the HTTP probe could not tell who owned the port; CIM restricted) | ACCEPT | `run_demo.ps1`: the listener is found by Get-NetTCPConnection, else netstat, else a direct connect test (owner "unknown"); process details by CIM, else Get-Process. The earlier demo Ollama is reused only when it is the same process (pid + start time), still holds its port (owner, or its own "Listening on 127.0.0.1:<port>" log line when the owner cannot be read) and its log proves cloud-off; otherwise it is stopped first. A newly started Ollama must stay alive, log "Listening on" for its port and answer, and the port must not belong to another pid, before it is recorded; otherwise it is stopped and the launcher fails with the log's last lines. A port held by something else fails with its name. |
+| 5 | The launcher continued when cloud-off was unproven (declined tray shutdown, or no proof line) | ACCEPT | Fail closed. The tray is never used for live answers: when 11434 is taken the demo's own Ollama runs on the demo port 11435 (config port + 1) and the tray stays (it is closed only on an explicit "y" or `-StopTrayOllama yes`). If the serving Ollama's log does not prove cloud-off, that Ollama is stopped and the app starts with `--replay-only`: `/ask` answers `replay_only` (no Ollama call), `/health` says "Replay only: live answers are off (…)", the page header says "Model replay only", and R still plays recordings. An app on the port that run_demo did not start is refused (its Ollama is not proven), and run_demo's own app is restarted when it points at another Ollama or mode. |
+| 6 | One cold start took 128.4 s > 120 s | ACCEPT the finding | Page first: the app starts and the page opens before the warm-up; recorded runs work at once and the header shows "Model loading" (health is polled every 5 s until ready). Both times are measured and printed. PLAN.md step 5 now says that "working page" means page open + replay ready, with the live-ready time reported alongside: flagged for Codex, not a silent change. |
+
+Cold starts after the fix (demo Ollama stopped and no model loaded in any Ollama before each run; the
+tray Ollama on 11434 idle; one-click sequence with warm-up, `-AppPort 8766 -NoBrowser` because 8765
+runs Tarek's app; the browser start returns at once and is not in the time):
+
+| Run | Page ready (page + R) | Live answers ready (warm-up done) |
+|---|---|---|
+| 1 | 13.1 s | 94.6 s |
+| 2 | 11.0 s | 88.1 s |
+| 3 | 12.3 s | **122.0 s** |
+| 4 (before the replay check) | 13.1 s | 100.5 s |
+
+Page ready is under 2 minutes every time. Live answers were ready in under 2 minutes in 3 of 4 runs;
+run 3 took 122.0 s (the warm-up's model load varies, 44 to 67 s, with what else the CPU is doing).
+
+Full suite: `479 passed`.
+
+Other checks, same session: second start 4.0 s page / 14.2 s live, reusing the demo's Ollama and app,
+**no second Ollama**; port 11435 held by another program: exit 1, "Port 11435 is also in use, by
+python.exe (pid …), and run_demo did not start it"; `-TestCloudUnproven` (test switch: ignores the
+cloud-off line): "LIVE ANSWERS OFF", the started Ollama stopped, app replay-only, `/health` 503 with
+`replay_only: true`, `/ask` → `replay_only`, 6 recordings ready; `-Stop` stops app and Ollama.
+`tests\replay_check.py --browser edge` on the new launcher: exit 0 (banner offers R, R cancels the
+live run on the server, labels, Compare, replay with Ollama stopped, no overflow, 0 non-local requests).
+New test: `test_replay_only_mode_refuses_live_questions_and_never_calls_ollama`.

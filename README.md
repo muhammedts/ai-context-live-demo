@@ -99,9 +99,10 @@ tools\python-nuget\tools\python.exe -m venv .venv
 ```
 
 One click: double-click `run_demo.bat`. It starts the demo's own Ollama with cloud features off
-(proven from its log), asks before closing the tray Ollama, warms the model, starts the app and opens
-the page (about 1.5 to 2 minutes from cold). `run_demo.bat -Stop` stops what it started. To keep
-the tray Ollama: `run_demo.bat -OllamaPort 11435 -AppPort 8766`. Network-off check:
+(proven from its log; on port 11435 when the tray Ollama holds 11434, which it leaves alone), starts
+the app and opens the page at once (about 12 s: recorded runs play with R, the header says "Model
+loading"), then warms the model (live answers ready after about 90 to 120 s from cold). If cloud-off
+cannot be proven it starts replay-only. `run_demo.bat -Stop` stops what it started. Network-off check:
 `audit\network-off-checklist.md`.
 
 ## Folder structure
