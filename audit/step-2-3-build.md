@@ -945,3 +945,26 @@ The mode 2 cash answers ("The cash collected last quarter (July 1, 2026 to Septe
 7.6 million.") no longer pass on their text, because they do not say how; they pass only with the
 model's own query, which sums RCPT on VAL_DT for exactly Q3 2026. The published counts are therefore
 "with SQL". Full suite: `465 passed`.
+
+## Fixes (step 2-5 re-audit, at 93886ae)
+
+Codex's report, copied unchanged: [audit/step-2-5-reaudit.md](step-2-5-reaudit.md) (SHA-256
+c980625103ac974c270121c197217a280731fc6fb897289433f821948f73f20d, matches the original in
+`%TEMP%\RC-live-demo-audits\reaudit-2-5-1797185655525\`).
+
+| # | Finding | Decision | Fix |
+|---|---|---|---|
+| 1 | SQL evidence accepted `<= 2026-10-01`, `< 2026-09-30`, and an unfiltered sum with the dates only displayed; names anywhere in the string counted | ACCEPT | New `tests\sql_evidence.py`: the evidence is semantic, not textual. The model's query must pass the app's read-only guard and is **run again** on the workbook and on a **probe copy** of the tables (same columns and types, 5 rows per table chosen so every plausible mistake gives another number: 1 July and 30 September in, 30 June and 1 October out, credit notes whose invoice is in another quarter, amounts that are distinct powers of two). The same result cell must equal the metric (by its definition) on both. Wrong bounds, unfiltered sums, wrong tables, credit notes by invoice date and a revenue query without the subtraction cannot pass both. |
+| 2 | The expected number only in a column heading passed; a result SAR 49,999 off passed | ACCEPT | Only result **cells** count: the cell must equal the exact metric (10,000,000 / 800,000 / 9,200,000 / 7,600,000) in the re-run and in a data row of the result the model was shown (the heading line is never read). No tolerance. |
+| 3 | SAR 999, SAR 12.50 and SAR 2026 after a correct answer passed | ACCEPT | `money()`: every amount marked as money (SAR, SR, riyals, the riyal signs, before or after) at any size, with decimals and year-shaped values; bare numbers stated as a money result ("a total of 999", "the amount was 12.75"); amounts with a unit (50k). Dates are read separately. |
+| 4 | Revenue: valid SQL could not supply the calculation; credit: "summing credit notes…" not recognised; "Invoices totaled SAR 9.2M as revenue fell" passed | ACCEPT | Revenue now takes the calculation from the model's SQL when it computes revenue (or invoices and credit notes in two queries), like cash and credit notes. "summing/totalling credit notes" counts. Context figures are bound to their own role word (`role_of()`: the word right after the figure, "SAR 10.0M of invoices", else the nearest before it): 9.2M given as invoices, or 10.0M as revenue, fails, in every scorer. |
+
+Tests: 109 new in `tests\test_score_audit_grid.py` (Codex's probes for all three scorers and siblings: 13
+competing-amount formats, 6 wrong-bound queries plus BETWEEN … 1 October, heading-only results, unfiltered
+sums, wrong tables, failed/refused/unrelated queries, invoice-date credit notes, revenue without the
+subtraction, inclusive/exclusive/BETWEEN correct queries, revenue from SQL alone or from two queries,
+credit phrasings and roles). Full suite: `574 passed`.
+
+Re-scored every recorded run from its raw log with the new scorers (`tests\rescore_runs.py`, same four
+tables): unchanged. Revenue: Data + Context 20/20, Data only 0/20; cash 3/3 (0/3 on text alone) and
+0/3; credit notes 3/3 and 0/3; segment 0/3 and 0/3.
