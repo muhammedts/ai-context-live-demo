@@ -911,3 +911,37 @@ Full suite: `424 passed`.
   banners and recorded-run labels all take it from the one mode list in `web\app.js`; the Data view
   marks ctx_ sheets "context". README and PLAN wording follow. Internal code names (`context`,
   `semantic_text`) stay.
+
+## Fixes (step 2-5 audit, at daa5732)
+
+Codex's report, copied unchanged: [audit/step-2-5-audit.md](step-2-5-audit.md) (SHA-256
+41c30d964d83d395d40ec2c0a97981c7d31a3344a00adb3b51aabccdeac5735c, matches the original).
+
+| # | Finding | Decision | Fix |
+|---|---|---|---|
+| 1 | Cash scorer passed a bare "SAR 7.6M", the right figure by posting date, and 7.6M plus SAR 50,000 | ACCEPT: cash is receipts by value date only, and the calculation must be shown | Shared checks in `tests\score.py`: `money()` also counts small amounts marked as money (SAR 50,000, 50k); `basis_conflicts()` fails any stated date basis other than the metric's own (cash: value date only); the calculation must be shown in the text (receipts by value date) **or by the model's own query** (`sql_check()`: the query whose result gives the figure sums RCPT, filters on VAL_DT, uses no invoice/credit-note table, and its date literals are exactly Q3 2026). |
+| 2 | Credit scorer passed "0.8M is only a comparison; the actual reduction is 9.2M", the right figure by original sale date, and a bare claim | ACCEPT | Shared `check_result()`: the figure must be stated as the answer (not a forecast, comparison or reference: `demoted()`); every other money figure fails unless it is a named context figure in its role (credit: invoices 10.0M, revenue 9.2M) and not claimed as the result ("the actual reduction is 9.2M" fails). Date basis: the credit note's own document date only ("original sale/invoice date", "posting date" fail). Calculation: text (sum of credit notes, or invoices to revenue) or the model's query (SUM over CN_HDR on DOC_DT, Q3 2026, not joined to invoices). |
+| 3 | Revenue scorer passed "invoice amounts by due date minus credit notes" | ACCEPT | `basis_conflicts()` for revenue (document/invoice/credit-note date only); `demoted()` and small amounts in `check_figure`; optional SQL check (INV_HDR and CN_HDR on DOC_DT, no RCPT/VAL_DT, exactly Q3), as one query giving 9.2M or two giving 10.0M and 0.8M. |
+
+The scorers take an optional `queries` list ([{sql, result, ok}] from the run log); `tests\step2_runs.py`
+now passes the model's queries, and `tests\rescore_runs.py` re-scores any table from its raw logs.
+Codex's cases and siblings: 33 new tests in `tests\test_score_other.py` (cash 14, credit 15, revenue 7,
+including wrong queries: wrong table, joined to invoice dates, wrong dates, no query giving the figure).
+
+Re-scored every recorded run from its log (`tests\rescore_runs.py audit\semantic-runs-revenue.md
+audit\semantic-runs-cash-segment.md audit\semantic-runs-credit.md audit\step-2-runs.md`):
+
+| Question | Mode | Runs | Pass (text only) | Pass (text + the model's SQL) |
+|---|---|---|---|---|
+| Revenue | Data + Context | 20 | 20 | 20 |
+| Revenue | Data only | 20 | 0 | 0 |
+| Cash | Data + Context | 3 | 0 | 3 |
+| Cash | Data only | 3 | 0 | 0 |
+| Credit notes | Data + Context | 3 | 3 | 3 |
+| Credit notes | Data only | 3 | 0 | 0 |
+| Segment (retired) | both | 6 | 0 | 0 |
+
+The mode 2 cash answers ("The cash collected last quarter (July 1, 2026 to September 30, 2026) was SAR
+7.6 million.") no longer pass on their text, because they do not say how; they pass only with the
+model's own query, which sums RCPT on VAL_DT for exactly Q3 2026. The published counts are therefore
+"with SQL". Full suite: `465 passed`.

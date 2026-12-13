@@ -39,7 +39,7 @@ Claude Code builds each step; Codex audits it independently (see "How this was b
 | --- | --- | --- | --- | --- | --- |
 | 0 | Setup and speed test | yes | PASS (re-audit) | [dca99a5](https://github.com/muhammedts/ai-context-live-demo/commit/dca99a5) | [step-0-reaudit.md](audit/step-0-reaudit.md) |
 | 1 | Workbook and loader | yes | PASS (re-audit 3) | [0a7bfa7](https://github.com/muhammedts/ai-context-live-demo/commit/0a7bfa7) | [step-1-reaudit-3.md](audit/step-1-reaudit-3.md) |
-| 2 | Question loop, SQL boundary, token totals | yes | FAIL (date scorer, re-audit 3 at 9244761), fixed, waiting for re-audit | [c92c7f6](https://github.com/muhammedts/ai-context-live-demo/commit/c92c7f6) + fixes | [step-2-reaudit-date-scorer.md](audit/step-2-reaudit-date-scorer.md) |
+| 2 | Question loop, SQL boundary, token totals | yes | FAIL (scorers, audit 2-5 at daa5732), fixed, waiting for re-audit | [c92c7f6](https://github.com/muhammedts/ai-context-live-demo/commit/c92c7f6) + fixes | [step-2-5-audit.md](audit/step-2-5-audit.md) |
 | 3 | Streaming API | yes | **PASS** (re-audit, at 1fb5f0f) | [1fb5f0f](https://github.com/muhammedts/ai-context-live-demo/commit/1fb5f0f) | [step-2-3-4-audit.md](audit/step-2-3-4-audit.md) |
 | 4 | Web page (generic AI assistant, from the Claude Design source in `design\`) | yes, rebuilt and wired 13 Dec | **PASS** (re-audit, at 339bbfb) | [339bbfb](https://github.com/muhammedts/ai-context-live-demo/commit/339bbfb) | [step-2-4-reaudit.md](audit/step-2-4-reaudit.md) |
 | 5 | Recorded-run fallback, one-click start | yes (branch step-5) | waiting for audit | | [step-5-build.md](audit/step-5-build.md) |
@@ -57,7 +57,7 @@ prompt cache) + output tokens; total tokens stays input + output.
 | --- | --- | --- | --- | --- | --- |
 | Revenue | 2 · Data + Context | **10 of 10** | 2,841 | 391 | 41.9 |
 | Revenue | 1 · Data only | 0 of 10 | 2,961 | 511 | 54.3 |
-| Cash collected | 2 · Data + Context | **3 of 3** | 2,726 | 272 | 29.2 |
+| Cash collected | 2 · Data + Context | **3 of 3** (with its SQL; 0 of 3 on the text alone) | 2,726 | 272 | 29.2 |
 | Cash collected | 1 · Data only | 0 of 3 | 2,739 | 285 | 30.0 |
 | Top segment | 2 · Data + Context | 0 of 3 | 2,976 | 520 | 49.2 |
 | Top segment | 1 · Data only | 0 of 3 | 3,079 | 623 | 54.6 |
