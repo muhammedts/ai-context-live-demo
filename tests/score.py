@@ -17,7 +17,14 @@ period
     in the answer must be a boundary of that quarter (1 July, 30 September, or
     1 October 2026 only as an explicitly exclusive end: "before 1 October",
     "< 2026-10-01", "up to but not including", "1 October (exclusive)"; "through
-    2026-10-01 inclusive" fails). Any other date, any month outside
+    2026-10-01 inclusive" fails). Every date in the answer is read, whatever its
+    format: ISO (2026-07-01), numeric with / . or - (07/01/2026, 01.07.2026,
+    1-7-26), month names and abbreviations with or without ordinals ("July 1st",
+    "1st of Jul"), and both ends of day ranges ("July 15-31", "15 to 30 September").
+    A numeric date whose day and month could be swapped is read in the order that the
+    answer's other numeric dates prove (a part above 12); if nothing proves the order,
+    it must be right in both readings, so "07/01/2026 to 10/01/2026" fails. A correct
+    "Q3 2026" label does not excuse a wrong date range. Any other date, any month outside
     July-September (October only as "October 1"), or any year other than 2026
     fails, so "July 21 to September 2" and "15 July to 14 October" fail.
 calculation
@@ -156,14 +163,72 @@ EXCLUSIVE_AFTER = re.compile(r"^\s*,?\s*\(?\s*(?:exclusive|not included|excluded
 INCLUSIVE_AFTER = re.compile(r"^\s*,?\s*\(?\s*(?:inclusive|included)\b")
 
 
+NUMERIC_DATE = re.compile(r"(?<![\d/.\-])(\d{1,4})([/.\-])(\d{1,2})\2(\d{2,4})(?![\d/\-]|\.\d)")
+MONTH_DAY_RANGE = re.compile(r"\b" + _MON + r"\s+\d{1,2}(?:st|nd|rd|th)?\s*(?:-|to|through|thru|until|till|and)\s*"
+                             r"(\d{1,2})(?:st|nd|rd|th)?\b(?!\s*(?:-|/|\.)\d)(?!\d)")
+DAY_RANGE_MONTH = re.compile(r"\b(\d{1,2})(?:st|nd|rd|th)?\s*(?:-|to|through|thru|until|till|and)\s*"
+                             r"\d{1,2}(?:st|nd|rd|th)?\s+(?:of\s+)?" + _MON + r"\b")
+
+
+def _valid(y: int, m: int, d: int) -> bool:
+    import datetime
+    try:
+        datetime.date(y, m, d)
+        return True
+    except ValueError:
+        return False
+
+
+def normalize_dates(t: str) -> tuple[str, list[str]]:
+    """Rewrite every numeric date as ISO (yyyy-mm-dd) so one set of rules checks them all.
+    Returns the rewritten text and the reasons for dates that cannot be read safely."""
+    reasons, found = [], []
+    for m in NUMERIC_DATE.finditer(t):
+        a, sep, b, c = m.group(1), m.group(2), m.group(3), m.group(4)
+        if len(a) == 4:                                   # 2026/07/01, 2026.07.01, 2026-07-01
+            found.append((m, [(int(a), int(b), int(c))]))
+            continue
+        if len(c) == 3 or len(a) == 3:
+            continue
+        y = int(c) + (2000 if len(c) == 2 else 0)
+        a, b = int(a), int(b)
+        found.append((m, [r for r in ((y, b, a), (y, a, b)) if _valid(*r)]))  # d/m/y, m/d/y
+    # the answer's own unambiguous numeric dates prove the order of the ambiguous ones
+    dm = any(int(m.group(1)) > 12 for m, _ in found if len(m.group(1)) <= 2)
+    md = any(int(m.group(3)) > 12 for m, _ in found if len(m.group(1)) <= 2)
+    out, last = [], 0
+    for m, readings in found:
+        readings = list(dict.fromkeys(readings))
+        if len(readings) == 2 and dm != md:
+            readings = [readings[0] if dm else readings[1]]
+        if not readings:
+            reasons.append(f"period: {m.group(0)} is not a valid date")
+            continue
+        if len(readings) == 2:
+            iso = [f"{y:04d}-{mo:02d}-{d:02d}" for y, mo, d in readings]
+            reasons.append(f"period: {m.group(0)} can be read as {iso[0]} or {iso[1]}, and nothing in the answer "
+                           "says which")
+            out.append(t[last:m.start()] + f"{iso[0]} / {iso[1]}")
+        else:
+            y, mo, d = readings[0]
+            out.append(t[last:m.start()] + f"{y:04d}-{mo:02d}-{d:02d}")
+        last = m.end()
+    out.append(t[last:])
+    return "".join(out), reasons
+
+
 def check_period(t: str) -> list[str]:
-    reasons = []
+    t, reasons = normalize_dates(t)
     if not PERIOD.search(t):
         reasons.append("period: July-September 2026 / Q3 2026 is not stated")
     days = []
     for m in MONTH_DAY.finditer(t):
         days.append((_MONTHS[m.group(1)[:3]], int(m.group(2))))
     for m in DAY_MONTH.finditer(t):
+        days.append((_MONTHS[m.group(2)[:3]], int(m.group(1))))
+    for m in MONTH_DAY_RANGE.finditer(t):                 # the end of "July 15-31"
+        days.append((_MONTHS[m.group(1)[:3]], int(m.group(2))))
+    for m in DAY_RANGE_MONTH.finditer(t):                 # the start of "15 to 30 September"
         days.append((_MONTHS[m.group(2)[:3]], int(m.group(1))))
     bad = sorted({d for d in days if d not in ALLOWED_DAYS})
     for y, mo, d in ((int(a), int(b), int(c)) for a, b, c in ISO.findall(t)):

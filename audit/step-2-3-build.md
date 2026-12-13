@@ -739,3 +739,58 @@ powershell -ExecutionPolicy Bypass -File tests\net_check.ps1 -Out audit\net-chec
 ```
 
 `287 passed, 1 warning in 106.09s`, then `Non-loopback TCP connections from the command's own process tree: 0`.
+## Fixes (re-audit 2-4)
+
+Codex re-audited at 339bbfb ([audit/step-2-4-reaudit.md](step-2-4-reaudit.md), copied unchanged,
+SHA-256 `BAAC509C305F25B463DABE6925E1CD5D80647E3381BCD8E2E4CB3DEEAEF43BC7`, the same as the source).
+Step 4 **PASS** (commit [95277db](https://github.com/muhammedts/ai-context-live-demo/commit/95277db)),
+step 2 FAIL.
+
+| # | Finding | Decision | Why / what I changed |
+| --- | --- | --- | --- |
+| 1 | Step 2: a right "Q3 2026" label passes next to a contradictory slash date range (`07/15/2026 to 09/29/2026`; `07/01/2026 through 10/01/2026 inclusive`) | **ACCEPT** | The scorer read only ISO dates and month names. Instead of patching one more case, `tests\score.py` now reads every date in every common format and checks each one: `normalize_dates()` rewrites every numeric date (`/`, `.` or `-`; day-month or month-day; 4- or 2-digit years; year-first) as ISO before the period rules run, so the existing rules (every date must be 1 July, 30 September, or 1 October only as an explicit exclusive end; any other date, month or year fails) apply to all of them. A numeric date whose day and month could be swapped is read in the order the answer's other numeric dates prove (a part above 12); with no proof it must be right in both readings, which only a date like 09/09 can be, so `07/01/2026 to 10/01/2026` fails with "can be read as 2026-01-07 or 2026-07-01". Day ranges are read at both ends ("July 15-31", "15 to 30 September"). A correct label never excuses a wrong date. |
+| 2 | Audit tooling: `tests\net_check.ps1` started the command before checking it could read the tables, swallowed table errors, and exited 0 when the command failed | **ACCEPT** | Rewritten. A preflight runs first and picks a source for each table: processes via CIM, else the Windows Toolhelp snapshot API (no WMI needed); connections via `Get-NetTCPConnection`, else `netstat -ano`. If a table cannot be read at all it stops before running the command: exit 3, "CANNOT OBSERVE here (a verification gap, not a pass or fail)". Failed reads during the run are counted and printed. Exit codes: 0 OK; 2 connections from the command's tree; 3 cannot observe; 4 the command failed (its exit code is printed). `-Preflight` only checks; `-Source fallback` forces Toolhelp + netstat. If Codex's sandbox denies even Toolhelp and netstat, the script says so and the network check stays a verification gap for that session. |
+
+Tests: `tests\test_score.py` has 145 tests (was 57): Codex's two cases; a generated grid of 11
+formats (ISO, `2026/07/01`, `07/01/2026`, `01/07/2026`, `01.07.2026`, `1-7-2026`, `7/1/26`, "July 1,
+2026", "Jul 1 2026", "1st of July 2026", "1 Jul 2026") where the real quarter passes in every format
+and six wrong windows (shorter, ends early, starts in June, through 1 October, to 1 October not
+marked exclusive, starts in August) fail in every format (66 cases); three ambiguous ranges; three
+day ranges; three correct numeric quarters (including one where 09/30 proves the order and 1
+October is exclusive).
+
+```powershell
+.\.venv\Scripts\python.exe -B -m pytest -q -p no:cacheprovider tests\test_score.py
+```
+
+`145 passed in 0.52s`
+
+Re-score with the new scorer: the 20-run table again gives context 10 of 10 pass, data only 0 of
+10 pass. Every log on the laptop with a final answer: context 30 of 34 (the same four pre-shipping
+tuning runs fail), data only 0 of 30.
+
+The connection check, now with the fallback sources forced (as in a sandbox without CIM):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tests\net_check.ps1 -Preflight
+powershell -ExecutionPolicy Bypass -File tests\net_check.ps1 -Source fallback -Command "exit /b 17"
+powershell -ExecutionPolicy Bypass -File tests\net_check.ps1 -Source fallback -Out audit\net-check-suite-fallback.csv
+```
+
+```text
+net_check preflight: processes via cim, connections via net
+net_check result: preflight OK
+---
+net_check preflight: processes via toolhelp, connections via netstat
+net_check: command exit code 17; 1 processes in its tree; sampled every 0.25 s for 1 s; 0 failed reads
+net_check result: COMMAND FAILED (exit 17); no connection from its tree seen        (exit 4)
+---
+net_check preflight: processes via toolhelp, connections via netstat
+375 passed, 1 warning in 33.90s
+net_check: command exit code 0; 11 processes in its tree; sampled every 0.25 s for 36 s; 0 failed reads
+Non-loopback TCP connections from the command's own process tree: 0
+net_check result: OK (command passed; no connection from its tree seen)              (exit 0)
+```
+
+The other processes with connections in that time (Chrome, Edge WebView, ChatGPT, Claude, Codex,
+Explorer, Defender, OneDrive, Teams, Intune...) are programs already open on the laptop.
