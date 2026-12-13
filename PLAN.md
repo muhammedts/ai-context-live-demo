@@ -18,7 +18,7 @@ Three rules keep the demo honest:
 
 One local web page that looks like any other AI chat tool: a generic "AI Assistant", large enough to read from the back of the room. Decision (13 December 2026): Tarek asked for a generic assistant instead of the "New hire / Colleague" tabs and pictures. The design was made in Claude Design; its source is kept unchanged in `design\` and the live page in `web\` is built from it.
 
-| | Mode 1: Data only | Mode 2: Data + business glossary |
+| | Mode 1: Data only | Mode 2: Data + Context |
 | --- | --- | --- |
 | Shown after | Slide 12 | Slide 13 |
 | The model receives | The data sheets only | The data sheets plus the context sheets |
@@ -280,7 +280,7 @@ The demo adds about 3 minutes to a talk of about 22 minutes, which fits the 30-m
 | Moment | What Tarek does | What the room sees |
 | --- | --- | --- |
 | After slide 12 | Picks mode 1 "Data only" (key 1), clicks the revenue question | Whatever the model does without context: a guess, a question back, or an answer with its assumptions. The counters climb. |
-| After slide 13 | Picks mode 2 "Data + business glossary" (key 2), clicks the same question | SAR 9.2M in net invoiced sales, with the period and the calculation. The Compare panel shows both runs. |
+| After slide 13 | Picks mode 2 "Data + Context" (key 2), clicks the same question | SAR 9.2M in net invoiced sales, with the period and the calculation. The Compare panel shows both runs. |
 | Slide 14 | Returns to the deck | The payoff: why the assistant can now defend the number |
 
 Three safeguards for a live run:

@@ -24,7 +24,8 @@ from app.server import Demo, load_config, require_loopback  # noqa: E402
 from score import SCORERS  # noqa: E402
 
 QUESTIONS = {"revenue": "What was our revenue last quarter?", "cash": "How much cash did we collect last quarter?",
-             "segment": "Which customer segment brought the most revenue last quarter?"}
+             "segment": "Which customer segment brought the most revenue last quarter?",
+             "credit": "How much did credit notes reduce revenue last quarter?"}
 
 
 def cell(text: str) -> str:
