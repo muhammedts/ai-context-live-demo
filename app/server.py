@@ -485,26 +485,61 @@ def save_recorded(demo: Demo, question: str, mode: str, timed: list[tuple[float,
         timed_events=timed, run_log=done.get("log"))
 
 
+REHEARSAL_QUESTIONS = 3   # the demo's three questions, recorded once in each mode for R
+
+
+def rehearsal_questions(cfg: dict) -> tuple[list[str], str]:
+    """(questions, error) from config.yaml `questions:`. Valid: exactly three non-empty questions
+    that stay distinct under the matching rule (replay.normalize_question). Otherwise the error
+    says why, and replay readiness is refused (no question is counted twice)."""
+    qs = cfg.get("questions")
+    if not isinstance(qs, list) or not all(isinstance(q, str) and q.strip() for q in qs):
+        return [], "config.yaml questions must be a list of non-empty questions"
+    norm = [replay.normalize_question(q) for q in qs]
+    dup = sorted({q for q in qs if norm.count(replay.normalize_question(q)) > 1})
+    if dup:
+        return [], "config.yaml questions repeat (after ignoring case, spaces and end punctuation): " + "; ".join(dup)
+    if len(qs) != REHEARSAL_QUESTIONS:
+        return [], f"config.yaml must list exactly {REHEARSAL_QUESTIONS} questions (it lists {len(qs)})"
+    return [str(q) for q in qs], ""
+
+
 def preset_questions() -> list[str]:
-    """The three rehearsal questions (config.yaml `questions:`). Not shown on the page: Tarek types
-    them on stage; replay readiness needs a recording of each in each mode."""
+    """The rehearsal questions (config.yaml `questions:`), or [] when the list is invalid. Not shown
+    on the page: Tarek types them on stage; replay readiness needs a recording of each in each mode."""
     cfg = STATE.demo.cfg if STATE.demo is not None else load_config()
-    return [str(q) for q in (cfg.get("questions") or [])]
+    return rehearsal_questions(cfg)[0]
 
 
 @app.get("/recorded")
 def recorded_index():
-    """Every recording, and the replay coverage: one current, seal-verified recording per preset
-    question per mode is needed for the fallback to be ready (run_demo and the header use it)."""
+    """Every recording, and the replay coverage: one current, seal-verified recording per rehearsal
+    question per mode is needed for the fallback to be ready (run_demo and the header use it).
+    Broken recordings are skipped one by one, named in `invalid` and in the server log."""
     demo = STATE.demo
     prompts = {m: demo.prompt_sha256(m) for m in ("lost", "context")}
     runs = replay.ReplayStore(STATE.replay_dir).index(
         model=demo.cfg["model"], cfg=demo.cfg, workbook_sha256=demo.workbook_sha256, prompts=prompts)
+    invalid = [{"id": r["id"], "reason": r.get("reason", "")} for r in runs if not r.get("ok")]
+    for bad in invalid:
+        key = (bad["id"], bad["reason"])
+        if key not in _REPORTED_BAD:
+            _REPORTED_BAD.add(key)
+            print(f"recorded run skipped: {bad['id']}: {bad['reason']}", flush=True)
+    questions, error = rehearsal_questions(demo.cfg)
+    expected = REHEARSAL_QUESTIONS * 2
+    if error:
+        return {"runs": runs, "coverage": {"expected": expected, "ready": 0, "missing": [], "invalid": invalid,
+                                           "error": error}}
     norm = replay.normalize_question
     have = {(norm(r["question"]), r["mode"]) for r in runs if r.get("ok") and r.get("current")}
-    need = [(q, m) for q in preset_questions() for m in ("lost", "context")]
-    missing = [{"question": q, "mode": m} for q, m in need if (norm(q), m) not in have]
-    return {"runs": runs, "coverage": {"expected": len(need), "ready": len(need) - len(missing), "missing": missing}}
+    need = {(norm(q), m): (q, m) for q in questions for m in ("lost", "context")}   # distinct pairs only
+    missing = [{"question": q, "mode": m} for k, (q, m) in need.items() if k not in have]
+    return {"runs": runs, "coverage": {"expected": len(need), "ready": len(need) - len(missing), "missing": missing,
+                                       "invalid": invalid, "error": ""}}
+
+
+_REPORTED_BAD: set = set()
 
 
 @app.get("/recorded/{name}")

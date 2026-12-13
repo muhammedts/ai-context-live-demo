@@ -21,9 +21,9 @@ and you switch them back on at the end. About 10 minutes.
 ## The checks
 
 6. On the demo page press **F5**. The status shows "ready" (green).
-7. Mode 1 (key 1), click "What was our revenue last quarter?". An answer arrives, with numbers in
+7. Mode 1 (key 1), type "What was our revenue last quarter?" and press Enter. An answer arrives, with numbers in
    the stats line. Write down the seconds: ______
-8. Mode 2 (key 2), the same question. "SAR 9.2M ... July 1 to September 30, 2026 ... invoices minus
+8. Mode 2 (key 2), type the same question and press Enter. "SAR 9.2M ... July 1 to September 30, 2026 ... invoices minus
    credit notes". Seconds: ______
 9. Open **Compare** (C): both runs side by side, total and new tokens.
 10. Ask mode 2 again and press **R** while it is answering: the live answer stops and the recorded

@@ -154,3 +154,34 @@ Checks after the merge: step-5 suite `593 passed`. `run_demo.ps1 -AppPort 8766 -
 55.85 s), labelled as recorded in the message, the header and Compare. With the demo's Ollama stopped,
 the typed question failed with `ollama_down` and R still played the recording. No overflow, and 0
 non-local requests. The console errors are /health 503s while Ollama was loading or stopped.
+
+## Fixes (step 2-5 re-audit 2, at 5a5f366)
+
+Codex's report, copied unchanged on main and merged here: [audit/step-2-5-reaudit-2.md](step-2-5-reaudit-2.md)
+(SHA-256 75e1c66ec43737109bc9a075304abb5c6d7ba77d7806ff733804afbdea8a8e76).
+
+| # | Finding | Decision | Fix |
+|---|---|---|---|
+| 5 | High: repeated configured questions gave a false 6/6 from two recordings (and one question gave 2/2) | ACCEPT | `rehearsal_questions()` checks `config.yaml` `questions:`: exactly three non-empty questions that stay distinct under the matching rule. Otherwise coverage reports `error`, ready 0 of 6. The launcher prints PAGE UP, REPLAY NOT READY with the reason, and the header shows "Replay not ready: config" with the reason in its tooltip. Valid lists count distinct (question, mode) pairs only. I chose a degraded start over refusing to start, as Codex recommended: the page and live answers still work, and only replay readiness is refused. |
+| 6 | Medium: one recording holding `[]` broke the whole index | ACCEPT | `ReplayStore.load` checks that the file holds an object with every required field and type. `index()` catches any error per file, so one bad file never breaks it. Coverage lists unreadable files in `invalid` (counted as missing), the server log prints `recorded run skipped: <file>: <reason>` once per file, and the launcher names them. |
+| 7 | Low: the offline checklist still said to click the question | ACCEPT | `audit\network-off-checklist.md`: type the question and press Enter in both modes. |
+
+The header label is now short ("Replay not ready: 5 of 6"), with the missing and unreadable
+recordings in its tooltip. The longer text covered the mode switch.
+
+Tests: 7 invalid-config cases, distinct-pair counting with a duplicate recording, 7 malformed files
+(`[]`, `null`, `42`, a string, an incomplete object, broken JSON, an empty file) each skipped while the
+six good ones still index, and coverage naming a bad file (plus the server log line). Step-5 suite:
+`755 passed`.
+
+Live check (`run_demo.ps1 -AppPort 8766 -NoBrowser -NoWarm -ReplayDir <copy with one recording removed
+and one holding []>`):
+
+```
+PAGE UP, REPLAY NOT READY in 13.9 s: http://127.0.0.1:8766/. Replay: 5 of 6 recordings (skipped unreadable:
+20261213-235959-000-context.json: ValueError: not a recorded run (the file holds a JSON list)) (missing:
+context: How much did credit notes reduce revenue last quarter?). ...
+```
+
+App log: `recorded run skipped: 20261213-235959-000-context.json: ValueError: not a recorded run (the file holds a JSON list)`.
+Header: [replay-not-ready-5-of-6-unreadable.png](step-5-screens/replay-state/replay-not-ready-5-of-6-unreadable.png).

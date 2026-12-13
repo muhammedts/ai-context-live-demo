@@ -330,7 +330,11 @@ if ($rec -and $rec.code -eq 200) {
     try {
         $cov = ($rec.body | ConvertFrom-Json).coverage
         $replayState = "$($cov.ready) of $($cov.expected) recordings"
-        $replayReady = ($cov.expected -gt 0) -and ($cov.ready -eq $cov.expected)
+        $replayReady = ($cov.expected -gt 0) -and ($cov.ready -eq $cov.expected) -and (-not $cov.error)
+        if ($cov.error) { $replayState += " ($($cov.error))" }
+        if ($cov.invalid) {
+            $replayState += ' (skipped unreadable: ' + (($cov.invalid | ForEach-Object { "$($_.id): $($_.reason)" }) -join '; ') + ')'
+        }
         if (-not $replayReady -and $cov.missing) {
             $replayState += ' (missing: ' + (($cov.missing | ForEach-Object { "$($_.mode): $($_.question)" }) -join '; ') + ')'
         }

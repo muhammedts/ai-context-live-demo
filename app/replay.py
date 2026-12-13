@@ -48,6 +48,11 @@ def sha256_file(path: str | Path) -> str:
     return h.hexdigest()
 
 
+# The fields index() and the page read from a record, with their types.
+REQUIRED = {"question": str, "mode": str, "model": str, "config_sha256": str, "workbook_sha256": str,
+            "prompt_sha256": str, "saved_at": str, "summary": dict, "events": list}
+
+
 def config_sha256(cfg: dict) -> str:
     return sha256_bytes(canonical({k: cfg.get(k) for k in ANSWER_SHAPING_KEYS}))
 
@@ -113,10 +118,15 @@ class ReplayStore:
         if not re.fullmatch(r"[0-9]{8}-[0-9]{6}-[0-9]{3}-(lost|context)(-[0-9]+)?\.json", name):
             raise ValueError("not a recorded-run file name")
         record = json.loads((self.dir / name).read_text(encoding="utf-8"))
+        if not isinstance(record, dict):
+            raise ValueError(f"not a recorded run (the file holds a JSON {type(record).__name__})")
         if record.get("format") != FORMAT:
             raise ValueError("unknown record format")
         if record.get("seal_sha256") != seal(record):
             raise ValueError("the record's SHA-256 seal does not match: it was changed after the server saved it")
+        missing = [k for k, t in REQUIRED.items() if not isinstance(record.get(k), t)]
+        if missing or record.get("mode") not in ("lost", "context"):
+            raise ValueError("incomplete record: " + (", ".join(missing) or "mode"))
         return record
 
     def index(self, *, model: str, cfg: dict, workbook_sha256: str, prompts: dict[str, str]) -> list[dict]:
@@ -130,8 +140,8 @@ class ReplayStore:
             item = {"id": path.name}
             try:
                 r = self.load(path.name)
-            except (ValueError, OSError) as e:
-                item.update(ok=False, reason=str(e))
+            except Exception as e:  # noqa: BLE001 - one bad file never breaks the index
+                item.update(ok=False, reason=f"{e.__class__.__name__}: {e}"[:300])
                 out.append(item)
                 continue
             current = (r["model"] == model and r["config_sha256"] == cfg_hash

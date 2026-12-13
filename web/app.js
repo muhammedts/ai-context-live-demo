@@ -764,11 +764,21 @@
   // The fallback needs one current recording per rehearsal question per mode (the server counts
   // them: coverage). Short of that, the header says so, so the presenter knows R may play nothing.
   function setReplayNote(cov) {
-    var text = !cov ? 'Replay not ready: the recordings could not be read'
-      : (cov.ready < cov.expected || !cov.expected ? 'Replay not ready: ' + cov.ready + ' of ' + cov.expected + ' recordings' : '');
-    ui.replayNote.textContent = text;
-    ui.replayNote.hidden = !text;
+    // Short in the header (it must never cover the mode switch); the detail is the tooltip.
+    var short = '', detail = '';
+    if (!cov) { short = 'Replay not ready'; detail = 'The recordings could not be read.'; }
+    else if (cov.error) { short = 'Replay not ready: config'; detail = cov.error; }
+    else if (!cov.expected || cov.ready < cov.expected) {
+      short = 'Replay not ready: ' + cov.ready + ' of ' + cov.expected;
+      detail = cov.ready + ' of ' + cov.expected + ' recordings'
+        + ((cov.missing || []).length ? '. Missing: ' + cov.missing.map(function (x) { return x.mode + ': ' + x.question; }).join('; ') : '')
+        + ((cov.invalid || []).length ? '. Unreadable: ' + cov.invalid.map(function (x) { return x.id; }).join(', ') : '');
+    }
+    ui.replayNote.textContent = short;
+    ui.replayNote.title = detail;
+    ui.replayNote.hidden = !short;
   }
+
 
   function autoGrow() {
     var q = ui.question;

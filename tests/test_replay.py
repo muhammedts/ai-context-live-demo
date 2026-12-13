@@ -156,7 +156,7 @@ def test_recorded_index_reports_replay_coverage_per_preset_and_mode(client):
     presets = server.preset_questions()
     assert presets and len(presets) == 3
     cov = body["coverage"]
-    assert cov == {"expected": 6, "ready": 0,
+    assert cov == {"expected": 6, "ready": 0, "invalid": [], "error": "",
                    "missing": [{"question": q, "mode": m} for q in presets for m in ("lost", "context")]}
 
 
@@ -180,9 +180,70 @@ def test_question_matching_ignores_only_trivial_typing_differences():
 
 
 def test_coverage_counts_a_recording_whose_question_differs_only_trivially(client, monkeypatch):
-    monkeypatch.setitem(server.STATE.demo.cfg, "questions", ["What's our revenue last quarter?"])
-    runs = [{"ok": True, "current": True, "question": "  what\u2019s our revenue last quarter ", "mode": "lost"},
-            {"ok": True, "current": True, "question": "What is our revenue last quarter?", "mode": "context"}]
+    qs = ["What's our revenue last quarter?", "How much cash did we collect last quarter?", "Credit notes?"]
+    monkeypatch.setitem(server.STATE.demo.cfg, "questions", qs)
+    runs = [{"id": "a", "ok": True, "current": True, "question": "  what\u2019s our revenue last quarter ", "mode": "lost"},
+            {"id": "b", "ok": True, "current": True, "question": "What is our revenue last quarter?", "mode": "context"}]
     monkeypatch.setattr(server.replay.ReplayStore, "index", lambda self, **k: runs)
     cov = client.get("/recorded").json()["coverage"]
-    assert cov["ready"] == 1 and cov["missing"] == [{"question": "What's our revenue last quarter?", "mode": "context"}]
+    assert cov["ready"] == 1 and {"question": qs[0], "mode": "context"} in cov["missing"] and cov["error"] == ""
+
+
+# ---------------------------------------------------------------- Codex re-audit 2 (13 Dec 2026)
+
+@pytest.mark.parametrize("questions,why", [
+    (["What was our revenue last quarter?"] * 3, "repeat"),
+    (["What was our revenue last quarter?", "what was our revenue last quarter", "How much cash did we collect last quarter?"], "repeat"),
+    (["What was our revenue last quarter?"], "exactly 3"),
+    (["A?", "B?", "C?", "D?"], "exactly 3"),
+    (["A?", "", "C?"], "non-empty"),
+    ("What was our revenue last quarter?", "list"),
+    (None, "list"),
+])
+def test_invalid_rehearsal_questions_refuse_replay_readiness(client, monkeypatch, questions, why):
+    """Duplicate or missing questions must never count the same two recordings as 6 of 6."""
+    monkeypatch.setitem(server.STATE.demo.cfg, "questions", questions)
+    one = ["What was our revenue last quarter?"]
+    runs = [{"id": f"r{m}", "ok": True, "current": True, "question": one[0], "mode": m} for m in ("lost", "context")]
+    monkeypatch.setattr(server.replay.ReplayStore, "index", lambda self, **k: runs)
+    cov = client.get("/recorded").json()["coverage"]
+    assert cov["ready"] == 0 and cov["expected"] == 6 and why in cov["error"], cov
+
+
+def test_valid_rehearsal_questions_count_distinct_pairs(client, monkeypatch):
+    qs = ["What was our revenue last quarter?", "How much cash did we collect last quarter?",
+          "How much did credit notes reduce revenue last quarter?"]
+    monkeypatch.setitem(server.STATE.demo.cfg, "questions", qs)
+    runs = [{"id": f"r{i}{m}", "ok": True, "current": True, "question": q, "mode": m}
+            for i, q in enumerate(qs) for m in ("lost", "context")]
+    runs += [dict(runs[0], id="dup")]          # a second recording of a pair counts once
+    monkeypatch.setattr(server.replay.ReplayStore, "index", lambda self, **k: runs)
+    cov = client.get("/recorded").json()["coverage"]
+    assert (cov["ready"], cov["expected"], cov["error"]) == (6, 6, "")
+
+
+@pytest.mark.parametrize("content", ["[]", "null", "42", '"text"', '{"format": 1}', "{not json", ""])
+def test_a_malformed_recording_is_skipped_and_the_rest_still_index(tmp_path, content):
+    store = replay.ReplayStore(tmp_path)
+    src = sorted((ROOT / "replay").glob("*.json"))
+    assert len(src) == 6
+    for f in src:
+        (tmp_path / f.name).write_bytes(f.read_bytes())
+    bad = tmp_path / "20261213-235959-000-lost.json"
+    bad.write_text(content, encoding="utf-8")
+    runs = store.index(model="m", cfg={}, workbook_sha256="", prompts={})
+    assert sum(1 for r in runs if r["ok"]) == 6
+    broken = [r for r in runs if not r["ok"]]
+    assert [r["id"] for r in broken] == [bad.name] and broken[0]["reason"]
+
+
+def test_coverage_names_a_malformed_recording_and_counts_it_missing(client, monkeypatch, capsys):
+    qs = server.preset_questions()
+    runs = [{"id": f"r{i}{m}", "ok": True, "current": True, "question": q, "mode": m}
+            for i, q in enumerate(qs) for m in ("lost", "context")][1:]
+    runs.append({"id": "20261213-235959-000-lost.json", "ok": False, "reason": "ValueError: not a recorded run"})
+    monkeypatch.setattr(server.replay.ReplayStore, "index", lambda self, **k: runs)
+    cov = client.get("/recorded").json()["coverage"]
+    assert cov["ready"] == 5 and cov["invalid"] == [{"id": "20261213-235959-000-lost.json",
+                                                     "reason": "ValueError: not a recorded run"}]
+    assert "recorded run skipped: 20261213-235959-000-lost.json" in capsys.readouterr().out
