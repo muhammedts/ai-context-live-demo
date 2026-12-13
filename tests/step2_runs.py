@@ -62,11 +62,13 @@ def main() -> int:
             order = ["context", "lost"] if i % 2 == 0 else ["lost", "context"]
             for mode in order:
                 n += 1
-                last = None
+                last, queries = None, []
                 for ev in demo.ask(question, mode):
                     last = ev
+                    if ev.get("type") == "step" and ev.get("sql"):
+                        queries.append({"sql": ev["sql"], "result": ev.get("result"), "ok": ev.get("ok")})
                 if last["type"] == "done":
-                    s = SCORERS[question](last["answer"])
+                    s = SCORERS[question](last["answer"], queries)   # the model's own queries prove the calculation
                     row = (f"| {n} | {short} | {mode} | {cell(last['answer'])} | {'yes' if s['figure'] else 'no'} | "
                            f"{'yes' if s['period'] else 'no'} | {'yes' if s['calculation'] else 'no'} | "
                            f"**{'PASS' if s['passed'] else 'fail'}** | {last['steps']} | {last['queries']} | "

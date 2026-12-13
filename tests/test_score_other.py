@@ -64,7 +64,6 @@ def test_segment_wrong_answers_fail(answer):
     "Credit notes reduced revenue by SAR 0.8M in the last quarter (July 1 to September 30, 2026): the total of "
     "credit notes by their document date.",
     "In Q3 2026 credit notes took SAR 800,000 off revenue: invoices of SAR 10.0M became SAR 9.2M of revenue.",
-    "Credit notes dated 2026-07-01 to 2026-09-30 reduced revenue by 0.8 million SAR.",
 ])
 def test_credit_correct_answers_pass(answer):
     s = score_credit(answer)
@@ -87,3 +86,114 @@ def test_every_preset_question_has_a_scorer():
     presets = re.findall(r"'([^']+\?)'", open(Path(__file__).resolve().parents[1] / "web" / "app.js",
                                                encoding="utf-8").read().split("questions", 1)[1][:600])
     assert presets and all(q in SCORERS for q in presets), presets
+
+
+# ---------------------------------------------------------------- step 2/5 audit (13 Dec 2026): Codex's cases and siblings
+# The model's own queries, as the run log has them, prove the calculation when the text does not.
+CASH_SQL = [{"sql": "SELECT SUM(AMT_LC) FROM RCPT WHERE VAL_DT >= DATE '2026-07-01' AND VAL_DT <= DATE '2026-09-30'",
+             "result": "SUM(AMT_LC)\n7612345", "ok": True}]
+CREDIT_SQL = [{"sql": "SELECT SUM(AMT_LC) AS T FROM CN_HDR WHERE DOC_DT >= DATE '2026-07-01' AND DOC_DT <= DATE '2026-09-30'",
+               "result": "T\n800000", "ok": True}]
+REVENUE_SQL = [{"sql": "SELECT (SELECT SUM(AMT_LC) FROM INV_HDR WHERE DOC_DT BETWEEN DATE '2026-07-01' AND DATE "
+                       "'2026-09-30') - (SELECT SUM(AMT_LC) FROM CN_HDR WHERE DOC_DT BETWEEN DATE '2026-07-01' AND "
+                       "DATE '2026-09-30') AS R", "result": "R\n9200000", "ok": True}]
+OK_REVENUE = ("Revenue last quarter (July 1 to September 30, 2026) was SAR 9.2M: invoices minus credit notes.")
+
+
+@pytest.mark.parametrize("answer", [
+    "Cash collected in Q3 2026 was SAR 7.6M.",                                                       # Codex: no calculation
+    "Cash collected in Q3 2026 was SAR 7.6M: the total of bank receipts by posting date.",           # Codex: posting date
+    "Cash collected in Q3 2026 was SAR 7.6M plus SAR 50,000, the total of receipts by value date.",  # Codex: extra 50,000
+    "Cash collected in Q3 2026 was SAR 7.6M, the receipts by value date, plus 50k of late payments.",
+    "Cash collected in Q3 2026 was SAR 7.6M: the receipts by value date, adding SAR 5,000 of fees.",
+    "Cash collected in Q3 2026 was SAR 7.6M, the receipts by due date.",
+    "Cash collected in Q3 2026 was SAR 7.6M: receipts counted by their invoice date.",
+    "Cash collected in Q3 2026 was SAR 7.6M, the sum of receipts by the date of payment.",
+    "SAR 7.6M is only a comparison; we collected SAR 8.4M from receipts by value date in Q3 2026.",
+])
+def test_cash_audit_cases_fail(answer):
+    assert not score_cash(answer)["passed"], answer
+
+
+def test_cash_short_answer_passes_with_the_models_receipts_query():
+    a = "The cash collected last quarter (July 1, 2026 to September 30, 2026) was SAR 7.6 million."
+    assert not score_cash(a)["passed"]                                   # text alone shows no calculation
+    assert score_cash(a, CASH_SQL)["passed"], score_cash(a, CASH_SQL)["reasons"]
+
+
+@pytest.mark.parametrize("queries", [
+    [{"sql": "SELECT SUM(AMT_LC) FROM INV_HDR WHERE DOC_DT >= DATE '2026-07-01' AND DOC_DT <= DATE '2026-09-30'",
+      "result": "7612345", "ok": True}],                                                   # wrong table
+    [{"sql": "SELECT SUM(AMT_LC) FROM RCPT r JOIN INV_HDR i ON r.INV_NO = i.INV_NO WHERE i.DOC_DT >= DATE '2026-07-01' "
+             "AND i.DOC_DT <= DATE '2026-09-30'", "result": "7612345", "ok": True}],         # by invoice date
+    [{"sql": "SELECT SUM(AMT_LC) FROM RCPT WHERE VAL_DT >= DATE '2026-07-15' AND VAL_DT <= DATE '2026-10-14'",
+      "result": "7612345", "ok": True}],                                                   # wrong dates
+    [{"sql": "SELECT COUNT(*) FROM RCPT", "result": "312", "ok": True}],                   # no query gives 7.6M
+])
+def test_cash_wrong_query_fails(queries):
+    a = "The cash collected last quarter (July 1, 2026 to September 30, 2026) was SAR 7.6 million."
+    assert not score_cash(a, queries)["passed"]
+
+
+@pytest.mark.parametrize("answer", [
+    # Codex: 0.8M called a comparison, 9.2M claimed as the actual reduction
+    "In Q3 2026, SAR 0.8M is only a comparison; the actual reduction from credit notes is SAR 9.2M.",
+    "Credit notes reduced revenue by SAR 9.2M in Q3 2026 (SAR 0.8M is for reference only).",
+    "The reduction from credit notes in Q3 2026 was SAR 10.0M; credit notes total SAR 0.8M.",
+    "Credit notes reduced revenue by SAR 0.8M in Q3 2026, grouped by the original sale date.",        # Codex
+    "Credit notes reduced revenue by SAR 0.8M in Q3 2026, counted by the invoice date.",
+    "Credit notes reduced revenue by SAR 0.8M in Q3 2026, by posting date of the credit notes.",
+    "Credit notes reduced revenue by SAR 0.8M in Q3 2026, assigned to the quarter of the original invoice.",
+    "Credit notes reduced revenue by SAR 0.8M in Q3 2026.",                                         # Codex: no calculation
+    "Credit notes dated 2026-07-01 to 2026-09-30 reduced revenue by 0.8 million SAR.",
+    "Credit notes reduced revenue by SAR 0.8M in Q3 2026, the total of credit notes plus SAR 20,000 of fees.",
+    "Credit notes reduced revenue by SAR 0.8M in Q3 2026: the sum of credit notes; revenue was SAR 9.4M.",
+])
+def test_credit_audit_cases_fail(answer):
+    assert not score_credit(answer)["passed"], answer
+
+
+def test_credit_short_answer_passes_with_the_models_credit_note_query():
+    a = "Credit notes reduced revenue by 800,000 SAR in the last quarter (July 1, 2026 to September 30, 2026)."
+    assert not score_credit(a)["passed"]
+    assert score_credit(a, CREDIT_SQL)["passed"], score_credit(a, CREDIT_SQL)["reasons"]
+
+
+def test_credit_query_joined_to_invoice_dates_fails():
+    a = "Credit notes reduced revenue by 800,000 SAR in the last quarter (July 1, 2026 to September 30, 2026)."
+    q = [{"sql": "SELECT SUM(c.AMT_LC) FROM CN_HDR c JOIN INV_HDR i ON c.INV_NO = i.INV_NO WHERE i.DOC_DT >= "
+                 "DATE '2026-07-01' AND i.DOC_DT <= DATE '2026-09-30'", "result": "800000", "ok": True}]
+    assert not score_credit(a, q)["passed"]
+
+
+def test_credit_context_figures_in_their_roles_pass():
+    a = ("Credit notes reduced revenue by SAR 0.8M in Q3 2026 (July 1 to September 30, 2026): invoices of SAR 10.0M "
+         "less SAR 0.8M of credit notes gave revenue of SAR 9.2M.")
+    s = score_credit(a)
+    assert s["passed"], s["reasons"]
+
+
+@pytest.mark.parametrize("answer", [
+    OK_REVENUE.replace("invoices minus credit notes", "invoice amounts by due date minus credit notes"),   # Codex
+    OK_REVENUE.replace("invoices minus credit notes", "invoices by posting date minus credit notes"),
+    OK_REVENUE.replace("invoices minus credit notes", "invoices minus credit notes, by receipt date"),
+    "Revenue in Q3 2026 was SAR 9.2M (invoices minus credit notes); SAR 9.2M is only a comparison, the actual revenue is SAR 9.5M.",
+    OK_REVENUE + " Add SAR 30,000 of late fees.",
+])
+def test_revenue_audit_cases_fail(answer):
+    from score import score
+    assert not score(answer)["passed"], answer
+
+
+def test_revenue_with_the_models_query():
+    from score import score
+    assert score(OK_REVENUE)["passed"]
+    assert score(OK_REVENUE, REVENUE_SQL)["passed"], score(OK_REVENUE, REVENUE_SQL)["reasons"]
+    by_receipts = [{"sql": "SELECT SUM(AMT_LC) FROM RCPT WHERE VAL_DT BETWEEN DATE '2026-07-01' AND DATE '2026-09-30'",
+                    "result": "9200000", "ok": True}]
+    assert not score(OK_REVENUE, by_receipts)["passed"]
+    two = [{"sql": "SELECT SUM(AMT_LC) FROM INV_HDR WHERE DOC_DT BETWEEN DATE '2026-07-01' AND DATE '2026-09-30'",
+            "result": "10000000", "ok": True},
+           {"sql": "SELECT SUM(AMT_LC) FROM CN_HDR WHERE DOC_DT BETWEEN DATE '2026-07-01' AND DATE '2026-09-30'",
+            "result": "800000", "ok": True}]
+    assert score(OK_REVENUE, two)["passed"], score(OK_REVENUE, two)["reasons"]
