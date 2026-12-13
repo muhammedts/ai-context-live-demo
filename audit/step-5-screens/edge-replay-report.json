@@ -1,0 +1,160 @@
+{
+  "browser": "edge",
+  "app": "http://127.0.0.1:8766",
+  "requests": [
+    "GET http://127.0.0.1:8766/?cutoff=6",
+    "GET http://127.0.0.1:8766/styles.css",
+    "GET http://127.0.0.1:8766/app.js",
+    "GET http://127.0.0.1:8766/health",
+    "GET http://127.0.0.1:8766/workbook",
+    "GET http://127.0.0.1:8766/recorded",
+    "POST http://127.0.0.1:8766/ask",
+    "GET http://127.0.0.1:8766/recorded/20261213-182420-776-lost.json",
+    "GET http://127.0.0.1:8766/health",
+    "GET http://127.0.0.1:8766/health",
+    "POST http://127.0.0.1:8766/ask",
+    "GET http://127.0.0.1:8766/?cutoff=6",
+    "GET http://127.0.0.1:8766/styles.css",
+    "GET http://127.0.0.1:8766/app.js",
+    "GET http://127.0.0.1:8766/health",
+    "GET http://127.0.0.1:8766/workbook",
+    "GET http://127.0.0.1:8766/recorded",
+    "POST http://127.0.0.1:8766/ask",
+    "GET http://127.0.0.1:8766/health",
+    "GET http://127.0.0.1:8766/recorded/20261213-182420-776-lost.json",
+    "GET http://127.0.0.1:8766/health",
+    "GET http://127.0.0.1:8766/health",
+    "GET http://127.0.0.1:8766/health"
+  ],
+  "console": [
+    "log error: Failed to load resource: the server responded with a status of 503 (Service Unavailable)",
+    "log error: Failed to load resource: the server responded with a status of 503 (Service Unavailable)",
+    "log error: Failed to load resource: the server responded with a status of 503 (Service Unavailable)"
+  ],
+  "checks": {
+    "recorded_known": [
+      [
+        "context",
+        "Which customer segment brought the most revenue last quarter?",
+        "2026-12-13T18:29:55+03:00",
+        82.3
+      ],
+      [
+        "lost",
+        "Which customer segment brought the most revenue last quarter?",
+        "2026-12-13T18:28:32+03:00",
+        81.34
+      ],
+      [
+        "context",
+        "How much cash did we collect last quarter?",
+        "2026-12-13T18:27:11+03:00",
+        53.81
+      ],
+      [
+        "lost",
+        "How much cash did we collect last quarter?",
+        "2026-12-13T18:26:17+03:00",
+        78.98
+      ],
+      [
+        "context",
+        "What was our revenue last quarter?",
+        "2026-12-13T18:24:58+03:00",
+        37.83
+      ],
+      [
+        "lost",
+        "What was our revenue last quarter?",
+        "2026-12-13T18:24:20+03:00",
+        55.85
+      ]
+    ],
+    "banner_with_recording": {
+      "text": "Taking longer than usual · press R to play the recorded run\nPlay recorded run",
+      "button": true,
+      "live": "Taking longer than usual. Press R to play the recorded run."
+    },
+    "replay_started": {
+      "kind": "run",
+      "status": "running",
+      "recorded": true,
+      "mode": "lost",
+      "question": "What was our revenue last quarter?",
+      "seconds": 1.0027000000029802,
+      "stats": "1.0 s",
+      "pill": true,
+      "pill_title": "Recorded on this laptop at 2026-12-13T18:24:20+03:00",
+      "header_badge": true,
+      "answer": null,
+      "error": null
+    },
+    "live_run_log_end": "cancelled",
+    "replay_wall_seconds": 56.0,
+    "replay_done": {
+      "kind": "run",
+      "status": "done",
+      "recorded": true,
+      "mode": "lost",
+      "question": "What was our revenue last quarter?",
+      "seconds": 55.852,
+      "stats": "2,710 input · 304 output · 3,014 total tokens · 564 new (not from cache) · 2 steps · 55.9 s",
+      "pill": true,
+      "pill_title": "Recorded on this laptop at 2026-12-13T18:24:20+03:00",
+      "header_badge": true,
+      "answer": "The revenue for the last quarter (July 15, 2026, to October 14, 2026) was 17,115,692. This figure is calculated by summing the `AMT_LC` from both the `INV_HDR` and `RCPT` tables for transactions within this period.",
+      "error": null
+    },
+    "recorded_seconds": 55.85,
+    "compare_lost_card_recorded": true,
+    "overflow_compare": [],
+    "server_free_after_r": {
+      "toast_hidden": true,
+      "running": true
+    },
+    "status_with_ollama_stopped": "offline",
+    "question_with_ollama_stopped": {
+      "kind": "error",
+      "recorded": false,
+      "mode": "lost",
+      "question": "What was our revenue last quarter?",
+      "stats": null,
+      "pill": false,
+      "pill_title": null,
+      "header_badge": false,
+      "answer": null,
+      "error": "ollama_down"
+    },
+    "replay_with_ollama_stopped_started": {
+      "kind": "run",
+      "status": "running",
+      "recorded": true,
+      "mode": "lost",
+      "question": "What was our revenue last quarter?",
+      "seconds": 1.0046999999955297,
+      "stats": "1.0 s",
+      "pill": true,
+      "pill_title": "Recorded on this laptop at 2026-12-13T18:24:20+03:00",
+      "header_badge": true,
+      "answer": null,
+      "error": null
+    },
+    "replay_with_ollama_stopped_done": {
+      "kind": "run",
+      "status": "done",
+      "recorded": true,
+      "mode": "lost",
+      "question": "What was our revenue last quarter?",
+      "seconds": 55.852,
+      "stats": "2,710 input · 304 output · 3,014 total tokens · 564 new (not from cache) · 2 steps · 55.9 s",
+      "pill": true,
+      "pill_title": "Recorded on this laptop at 2026-12-13T18:24:20+03:00",
+      "header_badge": true,
+      "answer": "The revenue for the last quarter (July 15, 2026, to October 14, 2026) was 17,115,692. This figure is calculated by summing the `AMT_LC` from both the `INV_HDR` and `RCPT` tables for transactions within this period.",
+      "error": null
+    },
+    "overflow_final": []
+  },
+  "version": "Edg/159.0.4402.55",
+  "non_local_requests": []
+}

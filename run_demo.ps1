@@ -143,9 +143,14 @@ if ($listener) {
         if ($line) { Write-Step "  Its log says: '$line'." }
         Write-Step '  The demo needs its own Ollama with cloud features off, which this one cannot prove.'
         $answer = $StopTrayOllama
+        if ($answer -eq 'ask' -and ([Console]::IsInputRedirected -or -not [Environment]::UserInteractive)) {
+            # Nobody can answer (run from a script or a tool): never close the tray Ollama unasked.
+            Write-Step '  No one can answer the question here (no console input), so the tray Ollama stays.'
+            $answer = 'no'
+        }
         if ($answer -eq 'ask') {
-            $reply = Read-Host '  Close it now and start the demo''s own Ollama? [Y/n]'
-            $answer = if ($reply -match '^(n|no)$') { 'no' } else { 'yes' }
+            $reply = Read-Host '  Close it now and start the demo''s own Ollama? [y/N]'
+            $answer = if ($reply -match '^(y|yes)$') { 'yes' } else { 'no' }
         }
         if ($answer -eq 'yes') {
             $ollamaDir = Split-Path $OllamaExe -Parent
