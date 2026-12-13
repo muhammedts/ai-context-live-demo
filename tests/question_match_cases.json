@@ -1,0 +1,35 @@
+{
+  "_about": "R matches a typed question to a recording through trivial typing differences only (case, spaces, trailing punctuation, straight/curly apostrophes). Checked in the page (tests\\browser_check.py) and in app\\replay.py (tests\\test_question_match.py).",
+  "recorded": "What was our revenue last quarter?",
+  "match": [
+    "What was our revenue last quarter?",
+    "what was our revenue last quarter?",
+    "WHAT WAS OUR REVENUE LAST QUARTER",
+    "  What  was our   revenue last quarter?  ",
+    "What was our revenue last quarter",
+    "What was our revenue last quarter??",
+    "What was our revenue last quarter ?",
+    "What was our revenue last quarter.",
+    "What was our revenue last quarter!",
+    "What was our revenue\tlast quarter?",
+    "What was our revenue last quarter?\n"
+  ],
+  "no_match": [
+    "What was our revenue last quarters?",
+    "What was revenue last quarter?",
+    "What is our revenue last quarter?",
+    "What was our revenue this quarter?",
+    "What was our net revenue last quarter?",
+    "Whatwas our revenue last quarter?",
+    "What was our revenue, last quarter?",
+    "What was our revenue last quarter? Include credit notes.",
+    "\u00bfWhat was our revenue last quarter?",
+    "What was our revenu last quarter?",
+    ""
+  ],
+  "apostrophes": {
+    "recorded": "What's our revenue last quarter?",
+    "match": ["What\u2019s our revenue last quarter?", "What\u2018s our revenue last quarter", "what`s our revenue last quarter?"],
+    "no_match": ["Whats our revenue last quarter?", "What is our revenue last quarter?", "What\"s our revenue last quarter?"]
+  }
+}

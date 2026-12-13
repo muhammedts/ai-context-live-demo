@@ -488,7 +488,8 @@ def save_recorded(demo: Demo, question: str, mode: str, timed: list[tuple[float,
 def preset_questions() -> list[str]:
     """The three rehearsal questions (config.yaml `questions:`). Not shown on the page: Tarek types
     them on stage; replay readiness needs a recording of each in each mode."""
-    return [str(q) for q in (STATE.demo.cfg.get("questions") or [])]
+    cfg = STATE.demo.cfg if STATE.demo is not None else load_config()
+    return [str(q) for q in (cfg.get("questions") or [])]
 
 
 @app.get("/recorded")

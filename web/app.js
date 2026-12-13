@@ -35,11 +35,6 @@
       { id: 'lost', label: 'Data only', key: '1' },
       { id: 'context', label: 'Data + Context', key: '2' }
     ],
-    questions: [
-      'What was our revenue last quarter?',
-      'How much cash did we collect last quarter?',
-      'How much did credit notes reduce revenue last quarter?'
-    ],
     // one short plain sentence per server error code (the server's own message is the tooltip)
     errors: {
       ollama_down: 'The model is not running. Start it on this laptop, then retry.',
@@ -705,9 +700,15 @@
     if (state.running) markStopped(state.running);
   }
 
+  // Tarek types the question on stage, so R matches through trivial typing differences only:
+  // case, surrounding or repeated spaces, trailing punctuation, straight or curly apostrophes.
+  // Any other difference in wording does not match (no fuzzy matching). Same rule: app\replay.py.
+  function normQuestion(q) {
+    return String(q || '').replace(/[\u2018\u2019\u02bc\u0060\u00b4]/g, "'").replace(/\s+/g, ' ').trim()
+      .replace(/[\s?.!,;:\u061f\u2026]+$/, '').toLowerCase();
+  }
   function sameQuestion(a, b) {
-    var norm = function (q) { return String(q || '').trim().replace(/\s+/g, ' ').toLowerCase(); };
-    return norm(a) === norm(b);
+    return normQuestion(a) === normQuestion(b);
   }
   // The newest saved run for this question in this mode, or undefined.
   function findRecorded(mode, question) {
@@ -757,19 +758,14 @@
   function loadRecorded() {
     return fetch('/recorded').then(function (r) { return r.json(); }).then(function (body) {
       DEMO.recorded = (body.runs || []).filter(function (x) { return x.ok && x.current; });
-      setReplayNote(null);
-    }).catch(function () { DEMO.recorded = []; setReplayNote('the recordings could not be read'); });
+      setReplayNote(body.coverage);
+    }).catch(function () { DEMO.recorded = []; setReplayNote(null); });
   }
-  // The fallback needs one current recording per preset question per mode (6). Short of that, the
-  // header says so, so the presenter knows R may play nothing.
-  function setReplayNote(failed) {
-    var need = DEMO.questions.length * DEMO.modes.length, have = 0;
-    DEMO.questions.forEach(function (q) {
-      DEMO.modes.forEach(function (m) {
-        if ((DEMO.recorded || []).some(function (r) { return r.question === q && r.mode === m.id; })) have++;
-      });
-    });
-    var text = failed ? 'Replay not ready: ' + failed : (have < need ? 'Replay not ready: ' + have + ' of ' + need + ' recordings' : '');
+  // The fallback needs one current recording per rehearsal question per mode (the server counts
+  // them: coverage). Short of that, the header says so, so the presenter knows R may play nothing.
+  function setReplayNote(cov) {
+    var text = !cov ? 'Replay not ready: the recordings could not be read'
+      : (cov.ready < cov.expected || !cov.expected ? 'Replay not ready: ' + cov.ready + ' of ' + cov.expected + ' recordings' : '');
     ui.replayNote.textContent = text;
     ui.replayNote.hidden = !text;
   }
@@ -830,7 +826,7 @@
    * ==================================================================== */
   function init() {
     ['top', 'recordedBadge', 'replayNote', 'modeSwitch', 'status', 'statusText', 'compareBtn', 'dataBtn', 'themeBtn', 'scroll', 'thread',
-      'empty', 'chips', 'toast', 'toastText', 'composer', 'composerBox', 'question', 'sendBtn', 'stopBtn', 'modelName',
+      'empty', 'toast', 'toastText', 'composer', 'composerBox', 'question', 'sendBtn', 'stopBtn', 'modelName',
       'sampleNote', 'compare', 'compareClose', 'cards', 'dataOverlay', 'dataDialog', 'dataFile', 'dataClose', 'sheetTabs',
       'sheetPanel', 'sheetFoot', 'live', 'playRecordedBtn'].forEach(function (id) { ui[id] = $(id); });
     ui.banner = $('timeoutBanner');
@@ -849,13 +845,6 @@
     setInterval(function () { if (ui.status.dataset.state !== 'ready' || ++healthTick % 6 === 0) refreshHealth(); }, 5000);
     loadWorkbook();
     loadRecorded();
-
-    DEMO.questions.forEach(function (q) {
-      var chip = el('button', 'chip', q);
-      chip.type = 'button';
-      chip.addEventListener('click', function () { ask(q); });
-      ui.chips.appendChild(chip);
-    });
 
     ui.modeSwitch.addEventListener('click', function (e) {
       var b = e.target.closest('.seg__btn');
@@ -890,6 +879,7 @@
     DEMO: DEMO,
     state: state,
     loadRecorded: loadRecorded,
+    normQuestion: normQuestion,
     playRecorded: playRecorded
   };
 

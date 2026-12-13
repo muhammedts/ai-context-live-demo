@@ -196,14 +196,7 @@ kbd {
 
 .empty { display: flex; flex-direction: column; align-items: center; gap: clamp(20px, 3vh, 32px); padding-top: 14vh; text-align: center; }
 .empty__title { font-size: clamp(26px, 2vw, 38px); font-weight: 600; text-wrap: balance; }
-.chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; max-width: 980px; }
-.chip {
-  min-height: 52px; padding: 10px 22px;
-  border: 1px solid var(--border-strong); border-radius: 26px;
-  background: var(--surface); box-shadow: var(--shadow);
-  font-size: clamp(16px, 1.1vw, 21px);
-}
-.chip:hover { background: var(--accent-tint); border-color: var(--accent-text); }
+.empty__hint { color: var(--muted); font-size: clamp(16px, 1.05vw, 20px); }
 
 .msg--user {
   align-self: flex-end; max-width: 78%;

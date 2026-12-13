@@ -4,6 +4,12 @@ ollama_host: http://127.0.0.1:11434
 step_limit: 6              # max model calls per question
 demo_date: 2026-10-15      # "last quarter" = July to September 2026
 port: 8765                 # the app binds to 127.0.0.1 only
+# The three rehearsal questions (tests, rehearsal, recordings). Not shown on the page: Tarek types the
+# question on stage (decision 13 Dec 2026). Not answer-shaping: no effect on recordings' config hash.
+questions:
+  - What was our revenue last quarter?
+  - How much cash did we collect last quarter?
+  - How much did credit notes reduce revenue last quarter?
 stage_cutoff_seconds: 120  # Tarek's decision 13 Dec 2026 (was 60 on 12 Dec): warm answer must finish within 120 s, else press R (replay)
 
 options:                   # sent to Ollama /api/chat as "options"

@@ -38,6 +38,8 @@ from urllib.request import ProxyHandler, build_opener
 
 ROOT = Path(__file__).resolve().parents[1]
 APP = "http://127.0.0.1:8765"
+import yaml  # noqa: E402
+QUESTIONS = yaml.safe_load((ROOT / "config.yaml").read_text(encoding="utf-8"))["questions"]  # typed, as on stage
 BROWSERS = {
     "edge": r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
     "chrome": r"C:\Program Files\Google\Chrome\Application\chrome.exe",
@@ -274,13 +276,19 @@ def main() -> int:
         report["internet_probe"] = cdp.js(
             "fetch('https://example.com/', {mode: 'no-cors'}).then(() => 'REACHED', e => 'blocked: ' + e.message)")
         report["states"]["health"] = cdp.js("[document.getElementById('statusText').textContent, document.getElementById('modelName').textContent, document.getElementById('sampleNote').hidden]")
+        report["states"]["empty"] = cdp.js("[document.querySelectorAll('.chip').length, document.querySelector('.empty__hint') && document.querySelector('.empty__hint').textContent]")
+        cases = json.loads((ROOT / "tests" / "question_match_cases.json").read_text(encoding="utf-8"))
+        report["states"]["question_match_wrong"] = cdp.js(
+            "(() => { const c = " + json.dumps(cases) + "; const n = AssistantUI.normQuestion; const bad = [];"
+            " for (const g of [c, c.apostrophes]) { for (const q of g.match) if (n(q) !== n(g.recorded)) bad.push('should match: ' + q);"
+            " for (const q of g.no_match) if (n(q) === n(g.recorded)) bad.push('should not match: ' + q); } return bad; })()")
         cdp.shot(out / f"{tag}-1920x1080-empty.png")
         report["overflow"]["1920 empty"] = cdp.js(OVERFLOW_JS)
 
         since = time.time()
         if not a.no_ask:
             # Stop: a real question, stopped after 4 s. The server must release the lock (next steps prove it).
-            cdp.js("document.querySelector('.chip').click()")
+            ask_by_keyboard(cdp, QUESTIONS[0])
             cdp.pump(4)
             cdp.js("document.getElementById('stopBtn').click()")
             cdp.pump(2)

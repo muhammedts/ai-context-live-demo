@@ -15,12 +15,15 @@
     "POST http://127.0.0.1:8765/ask",
     "GET http://127.0.0.1:8765/health",
     "GET http://127.0.0.1:8765/health",
+    "GET http://127.0.0.1:8765/health",
+    "GET http://127.0.0.1:8765/health",
     "POST http://127.0.0.1:8765/ask",
     "GET http://127.0.0.1:8765/health",
     "GET http://127.0.0.1:8765/health",
     "GET http://127.0.0.1:8765/health"
   ],
   "console": [
+    "log error: Failed to load resource: the server responded with a status of 503 (Service Unavailable) http://127.0.0.1:8765/health",
     "log error: Failed to load resource: net::ERR_PROXY_CONNECTION_FAILED https://example.com/",
     "log error: Failed to load resource: the server responded with a status of 409 (Conflict) http://127.0.0.1:8765/ask",
     "log error: Failed to load resource: the server responded with a status of 422 (Unprocessable Entity) http://127.0.0.1:8765/ask"
@@ -38,90 +41,95 @@
   "runs": {
     "lost": {
       "page": {
-        "answer": "The revenue for the last quarter (July 15, 2026, to October 14, 2026) was 1,134,282. This figure is calculated by summing the `AMT_LC` from the `RCPT` table for invoices that have a valid receipt within this period.",
-        "input": 2684,
-        "output": 277,
-        "total": 2961,
+        "answer": "The revenue for the last quarter (July 15, 2026, to October 14, 2026) was 17,115,692. This figure is calculated by summing the `AMT_LC` from both the `INV_HDR` and `RCPT` tables for transactions within this period.",
+        "input": 2710,
+        "output": 304,
+        "total": 3014,
         "steps": 2,
         "queries": 1,
-        "page_seconds": 66.5,
-        "stats_line": "2,684 input · 277 output · 2,961 total tokens · 511 new (not from cache) · 2 steps · 66.5 s",
+        "page_seconds": 119.8,
+        "stats_line": "2,710 input · 304 output · 3,014 total tokens · 1,789 new (not from cache) · 2 steps · 119.8 s",
         "tool_label": "Ran 1 query",
         "mode_tag": "Data only",
         "compare": {
-          "total": 2961,
+          "total": 3014,
           "steps": 2,
-          "seconds": 66.5
+          "seconds": 119.8
         }
       },
       "server_log_done": {
-        "t": 1797174483.846,
+        "t": 1797187550.682,
         "kind": "done",
         "type": "done",
         "mode": "lost",
         "model": "qwen3.5:4b",
-        "answer": "The revenue for the last quarter (July 15, 2026, to October 14, 2026) was 1,134,282. This figure is calculated by summing the `AMT_LC` from the `RCPT` table for invoices that have a valid receipt within this period.",
+        "answer": "The revenue for the last quarter (July 15, 2026, to October 14, 2026) was 17,115,692. This figure is calculated by summing the `AMT_LC` from both the `INV_HDR` and `RCPT` tables for transactions within this period.",
         "stop_reason": "answer",
         "queries": 1,
-        "input": 2684,
-        "output": 277,
-        "total": 2961,
-        "cached": 2450,
-        "new": 511,
+        "input": 2710,
+        "output": 304,
+        "total": 3014,
+        "cached": 1225,
+        "new": 1789,
         "steps": 2,
-        "seconds": 66.46,
-        "log": "D:\\Cowork\\RC_events\\Modern Data Platforms Building an AI-Ready Data Foundation\\live-demo\\runs\\20261213-180657-382950-lost.jsonl"
+        "seconds": 119.74,
+        "log": "D:\\Cowork\\RC_events\\Modern Data Platforms Building an AI-Ready Data Foundation\\live-demo\\runs\\20261213-214350-937955-lost.jsonl"
       },
-      "wall": 67.4
+      "wall": 119.8
     },
     "context": {
       "page": {
-        "answer": "The revenue for the last quarter (July 1, 2026 to September 30, 2026) was 9.2 million SAR. This was calculated by summing all invoice amounts in that period and subtracting the total credit note amounts from the same period.",
+        "answer": "The revenue last quarter (July 1, 2026 to September 30, 2026) was 9.2 million SAR. This was calculated by summing all invoice amounts in the period and subtracting the total credit note amounts for that same period.",
         "input": 2632,
-        "output": 209,
-        "total": 2841,
+        "output": 207,
+        "total": 2839,
         "steps": 2,
         "queries": 1,
-        "page_seconds": 69.5,
-        "stats_line": "2,632 input · 209 output · 2,841 total tokens · 1,350 new (not from cache) · 2 steps · 69.5 s",
+        "page_seconds": 82.8,
+        "stats_line": "2,632 input · 207 output · 2,839 total tokens · 1,409 new (not from cache) · 2 steps · 82.8 s",
         "tool_label": "Ran 1 query",
-        "mode_tag": "Data + business glossary",
+        "mode_tag": "Data + Context",
         "compare": {
-          "total": 2841,
+          "total": 2839,
           "steps": 2,
-          "seconds": 69.5
+          "seconds": 82.8
         }
       },
       "server_log_done": {
-        "t": 1797174555.434,
+        "t": 1797187634.205,
         "kind": "done",
         "type": "done",
         "mode": "context",
         "model": "qwen3.5:4b",
-        "answer": "The revenue for the last quarter (July 1, 2026 to September 30, 2026) was 9.2 million SAR. This was calculated by summing all invoice amounts in that period and subtracting the total credit note amounts from the same period.",
+        "answer": "The revenue last quarter (July 1, 2026 to September 30, 2026) was 9.2 million SAR. This was calculated by summing all invoice amounts in the period and subtracting the total credit note amounts for that same period.",
         "stop_reason": "answer",
         "queries": 1,
         "input": 2632,
-        "output": 209,
-        "total": 2841,
-        "cached": 1491,
-        "new": 1350,
+        "output": 207,
+        "total": 2839,
+        "cached": 1430,
+        "new": 1409,
         "steps": 2,
-        "seconds": 69.49,
-        "log": "D:\\Cowork\\RC_events\\Modern Data Platforms Building an AI-Ready Data Foundation\\live-demo\\runs\\20261213-180805-938478-context.jsonl"
+        "seconds": 82.72,
+        "log": "D:\\Cowork\\RC_events\\Modern Data Platforms Building an AI-Ready Data Foundation\\live-demo\\runs\\20261213-214551-487230-context.jsonl"
       },
-      "wall": 69.9
+      "wall": 83.8
     }
   },
   "states": {
     "health": [
-      "ready",
+      "loading",
       "qwen3.5:4b",
       true
     ],
+    "empty": [
+      0,
+      "Type a question below, in your own words."
+    ],
+    "question_match_wrong": [],
     "stop": [
       "stopped",
-      "Stopped · 4.0 s",
+      "Stopped · 4.1 s",
       true
     ],
     "busy": [

@@ -127,3 +127,30 @@ Checks (demo ports 11435/8766, tray Ollama left alone):
 | E | `-Stop`, then the real one-click flow: `run_demo.ps1 -AppPort 8766` (default browser, warm-up) | `PAGE READY in 13.9 s ... 6 of 6`; `LIVE ANSWERS READY in 101.9 s`. App log: the launcher's `GET /recorded`, then the browser's `GET /` and `GET /recorded`, then `/health` 503 while the model loads, then 200. |
 
 Tests: `test_recorded_index_reports_replay_coverage_per_preset_and_mode`, `test_preset_questions_are_the_pages`.
+
+## Typed questions (13 December 2026, Tarek: no suggested questions on screen)
+
+Merged from main: the page has no question chips, and the three rehearsal questions are in
+`config.yaml` `questions:`. On this branch:
+
+- `app\replay.py` `normalize_question` follows the same rule as the page's `normQuestion`. It ignores
+  case, surrounding or repeated whitespace, trailing punctuation and straight or curly apostrophes,
+  and nothing else. `/recorded` coverage matches recordings to the rehearsal questions (now read from
+  `config.yaml`) with this rule.
+- The header pill uses the server's `coverage`, since the page no longer holds a question list.
+- Tests: `test_question_matching_ignores_only_trivial_typing_differences` (the 28 cases in
+  `tests\question_match_cases.json`, the same ones the page check runs in the browser),
+  `test_coverage_counts_a_recording_whose_question_differs_only_trivially`, and
+  `test_rehearsal_questions_come_from_config_and_the_header_shows_replay_state`.
+- `tests\replay_check.py` now types "what was our  revenue last quarter" (lower case, a double
+  space, no question mark). R must still find and play the recording of "What was our revenue last
+  quarter?".
+
+Checks after the merge: step-5 suite `593 passed`. `run_demo.ps1 -AppPort 8766 -NoBrowser` printed
+`PAGE READY in 13 s ... Replay ready: 6 of 6 recordings.` and `LIVE ANSWERS READY in 90 s`.
+`tests\replay_check.py --browser edge` (report: `audit\step-5-screens\edge-replay-report.json`) typed
+"what was our  revenue last quarter". The banner offered R. R cancelled the live run (its log ends
+`cancelled`) and played the recording of "What was our revenue last quarter?" in 56.1 s (recorded:
+55.85 s), labelled as recorded in the message, the header and Compare. With the demo's Ollama stopped,
+the typed question failed with `ollama_down` and R still played the recording. No overflow, and 0
+non-local requests. The console errors are /health 503s while Ollama was loading or stopped.

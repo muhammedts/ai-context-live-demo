@@ -32,6 +32,8 @@ from browser_check import BROWSERS, NO_PROXY, OVERFLOW_JS, Cdp  # noqa: E402
 ROOT = Path(__file__).resolve().parents[1]
 Q1 = "What was our revenue last quarter?"
 Q2 = "How much cash did we collect last quarter?"
+# Typed as a presenter might on stage: case, spacing, no question mark. R must still find the run of Q1.
+Q1_TYPED = "what was our  revenue last quarter"
 
 LAST_MSG_JS = r"""(() => {
   const s = AssistantUI.state, m = s.messages[s.messages.length - 1];
@@ -120,7 +122,7 @@ def main() -> int:
         # 1 + 2: live question in mode 1, the banner offers R, R cancels the live run and plays the recording
         press(cdp, "1")
         since = time.time()
-        type_and_send(cdp, Q1)
+        type_and_send(cdp, Q1_TYPED)
         wait_until(cdp, "!document.getElementById('timeoutBanner').hidden", 15)
         rep["checks"]["banner_with_recording"] = cdp.js(
             "({text: document.getElementById('timeoutBanner').innerText.trim(), "
@@ -166,7 +168,7 @@ def main() -> int:
             cdp.pump(3.0)
             rep["checks"]["status_with_ollama_stopped"] = cdp.js("document.getElementById('statusText').textContent")
             press(cdp, "1")
-            type_and_send(cdp, Q1)
+            type_and_send(cdp, Q1_TYPED)
             wait_until(cdp, "AssistantUI.state.running === null", 30)
             rep["checks"]["question_with_ollama_stopped"] = cdp.js(LAST_MSG_JS)
             cdp.shot(out / f"{tag}-ollama-stopped-error.png")
