@@ -1,0 +1,219 @@
+"""Step 3: the streaming API (FastAPI) with a stand-in for Ollama."""
+from __future__ import annotations
+
+import json
+import socket
+import sys
+import threading
+import time
+from pathlib import Path
+
+import httpx
+import pytest
+import uvicorn
+from fastapi.testclient import TestClient
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "tests"))
+
+import app.server as server  # noqa: E402
+from fake_ollama import SlowServer, Scripted, text_reply, tool_reply  # noqa: E402
+
+SQL = "SELECT SUM(AMT_LC) FROM INV_HDR WHERE DOC_DT >= DATE '2026-07-01' AND DOC_DT < DATE '2026-10-01'"
+QUESTION = {"question": "What was our revenue last quarter?", "mode": "context"}
+
+
+def parse_sse(body: str) -> list[dict]:
+    events = []
+    for block in body.strip().split("\n\n"):
+        lines = dict(line.split(": ", 1) for line in block.splitlines() if ": " in line)
+        if "data" in lines:
+            ev = json.loads(lines["data"])
+            assert ev["type"] == lines["event"]
+            events.append(ev)
+    return events
+
+
+@pytest.fixture(scope="module")
+def client(tmp_path_factory):
+    logs = tmp_path_factory.mktemp("runs")
+    server.STATE.demo_factory = lambda: server.Demo(log_dir=logs)
+    with TestClient(server.app) as c:
+        yield c
+    server.STATE.demo_factory = None
+
+
+def use(fake):
+    server.STATE.demo.client_factory = fake.factory()
+    return fake
+
+
+@pytest.mark.parametrize("mode", ["lost", "context"])
+def test_full_event_stream_for_both_modes(client, mode):
+    use(Scripted([tool_reply(SQL, prompt=900, output=30), text_reply("SAR 10.0M in invoices", prompt=200, output=9)]))
+    r = client.post("/ask", json={**QUESTION, "mode": mode})
+    assert r.status_code == 200 and r.headers["content-type"].startswith("text/event-stream")
+    events = parse_sse(r.text)
+    kinds = [e["type"] for e in events]
+    assert kinds[0] == "start" and kinds[-1] == "done"
+    assert kinds == ["start", "tokens", "step"] + ["text"] * 4 + ["tokens", "done"]
+    step = events[2]
+    assert step["sql"] == SQL and step["summary"].startswith("Sum of AMT_LC from INV_HDR") and step["ok"]
+    done = events[-1]
+    assert done["mode"] == mode and done["answer"] == "SAR 10.0M in invoices"
+    assert (done["input"], done["output"], done["total"], done["steps"]) == (1100, 39, 1139, 2)
+
+
+def test_second_question_while_one_runs_is_refused(client):
+    assert server.STATE.busy.acquire(blocking=False)
+    try:
+        r = client.post("/ask", json=QUESTION)
+    finally:
+        server.STATE.busy.release()
+    assert r.status_code == 409
+    (ev,) = parse_sse(r.text)
+    assert ev["type"] == "error" and ev["code"] == "busy" and "another question is still running" in ev["message"]
+
+
+@pytest.mark.parametrize("body", [{"question": "", "mode": "lost"}, {"question": "x", "mode": "both"},
+                                  {"question": "x" * 501, "mode": "lost"}, {"mode": "lost"}, {"question": "   ", "mode": "lost"}])
+def test_bad_requests_are_refused(client, body):
+    assert client.post("/ask", json=body).status_code == 422
+
+
+@pytest.mark.parametrize("reply, code", [
+    (httpx.ConnectError("refused"), "ollama_down"),
+    (httpx.Response(404, json={"error": "model 'qwen3.5:4b' not found"}), "model_missing"),
+    (httpx.Response(500, json={"error": "error parsing tool call"}), "bad_tool_call"),
+    (httpx.ReadTimeout("slow"), "timeout"),
+])
+def test_error_paths_send_a_clear_error_event_and_end_the_stream(client, reply, code):
+    use(Scripted([reply]))
+    r = client.post("/ask", json=QUESTION)
+    events = parse_sse(r.text)
+    assert [e["type"] for e in events] == ["start", "error"] and events[-1]["code"] == code
+    assert events[-1]["message"]
+    assert server.STATE.busy.acquire(blocking=False)  # the lock was released
+    server.STATE.busy.release()
+
+
+def test_invalid_tool_json_is_a_clear_step_then_the_answer(client):
+    use(Scripted([tool_reply(SQL, arguments="{not json"), text_reply("answer")]))
+    events = parse_sse(client.post("/ask", json=QUESTION).text)
+    step = next(e for e in events if e["type"] == "step")
+    assert not step["ok"] and step["error"].startswith("invalid tool call") and events[-1]["type"] == "done"
+
+
+def test_workbook_returns_every_sheet(client):
+    data = client.get("/workbook").json()
+    assert data["file"] == "demo_data.xlsx"
+    names = [s["name"] for s in data["sheets"]]
+    assert names == ["INV_HDR", "CN_HDR", "RCPT", "CUST", "ctx_glossary", "ctx_columns", "ctx_rules"]
+    kinds = {s["name"]: s["kind"] for s in data["sheets"]}
+    assert kinds["INV_HDR"] == "data" and kinds["ctx_rules"] == "context"
+    inv = data["sheets"][0]
+    assert inv["columns"] == ["INV_NO", "CUST_ID", "DOC_DT", "AMT_LC", "STS"] and len(inv["rows"]) == 400
+    assert inv["rows"][0] == ["I2500001", "C016", "2025-10-02", "148878", "PD"]
+
+
+def test_health_ready(client):
+    use(Scripted([]))
+    r = client.get("/health")
+    assert r.status_code == 200 and r.json()["ok"] and r.json()["loaded"] and r.json()["pulled"]
+
+
+def test_health_model_not_pulled(client):
+    use(Scripted([], tags={"models": []}, ps={"models": []}))
+    r = client.get("/health")
+    assert r.status_code == 503 and "ollama pull qwen3.5:4b" in r.json()["message"]
+
+
+def test_health_model_not_loaded(client):
+    use(Scripted([], ps={"models": []}))
+    r = client.get("/health")
+    assert r.status_code == 503 and r.json()["pulled"] and not r.json()["loaded"]
+
+
+def test_health_ollama_down(client):
+    def down(request):
+        raise httpx.ConnectError("refused")
+    server.STATE.demo.client_factory = lambda: httpx.Client(transport=httpx.MockTransport(down),
+                                                            base_url="http://127.0.0.1:11434")
+    r = client.get("/health")
+    assert r.status_code == 503 and not r.json()["ollama"] and "not running" in r.json()["message"]
+
+
+# ---------------------------------------------------- real HTTP: client disconnect and a real second request
+
+def free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+@pytest.fixture()
+def live(client):
+    """The same app served by a real uvicorn on 127.0.0.1 (lifespan off: it reuses the test client's Demo)."""
+    port = free_port()
+    srv = uvicorn.Server(uvicorn.Config(server.app, host="127.0.0.1", port=port, lifespan="off", log_level="warning"))
+    t = threading.Thread(target=srv.run, daemon=True)
+    t.start()
+    deadline = time.time() + 10
+    while not srv.started and time.time() < deadline:
+        time.sleep(0.05)
+    yield f"http://127.0.0.1:{port}"
+    srv.should_exit = True
+    t.join(5)
+
+
+def read_until_text(chunks) -> list[dict]:
+    """``chunks`` is ``response.iter_text()``, kept by the caller: dropping that iterator makes
+    httpx close the connection, which the server rightly treats as a client disconnect."""
+    seen, buf = [], ""
+    for piece in chunks:
+        buf += piece
+        while "\n\n" in buf:
+            block, buf = buf.split("\n\n", 1)
+            seen += parse_sse(block + "\n\n")
+            if any(e["type"] == "text" for e in seen):
+                return seen
+    return seen
+
+
+def test_client_disconnect_stops_the_ollama_stream(live):
+    with SlowServer(interval=0.2) as ollama:
+        server.STATE.demo.client_factory = ollama.factory()
+        with httpx.Client(base_url=live, trust_env=False, timeout=30) as http:
+            with http.stream("POST", "/ask", json=QUESTION) as resp:
+                assert resp.status_code == 200
+                seen = read_until_text(resp.iter_text())
+                assert any(e["type"] == "text" for e in seen)
+            t0 = time.time()  # leaving the block closes the connection mid-stream
+        assert ollama.disconnected.wait(5), "the server kept the Ollama stream open"
+        assert ollama.disconnected_at - t0 < 5
+        assert server.STATE.busy.acquire(timeout=5), "the busy lock was not released"
+        server.STATE.busy.release()
+
+
+def test_real_second_question_gets_409_while_the_first_streams(live):
+    with SlowServer(interval=0.2) as ollama:
+        server.STATE.demo.client_factory = ollama.factory()
+        with httpx.Client(base_url=live, trust_env=False, timeout=30) as http:
+            with http.stream("POST", "/ask", json=QUESTION) as first:
+                chunks = first.iter_text()  # kept open while the second question is sent
+                read_until_text(chunks)
+                assert server.STATE.busy.locked(), "the first question does not hold the busy lock"
+                with httpx.Client(trust_env=False, timeout=15) as other:
+                    with other.stream("POST", f"{live}/ask", json={**QUESTION, "mode": "lost"}) as second:
+                        assert second.status_code == 409, second.status_code
+                        assert parse_sse(second.read().decode())[0]["code"] == "busy"
+        assert server.STATE.busy.acquire(timeout=5)
+        server.STATE.busy.release()
+
+
+def test_server_binds_to_127_0_0_1_only(monkeypatch):
+    seen = {}
+    monkeypatch.setattr(uvicorn, "run", lambda app, **kw: seen.update(kw))
+    server.main()
+    assert server.HOST == "127.0.0.1" and seen["host"] == "127.0.0.1" and seen["port"] == 8765

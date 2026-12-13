@@ -10,5 +10,11 @@ options:                   # sent to Ollama /api/chat as "options"
   temperature: 0
   seed: 42
   num_predict: 400         # output tokens per step
+  num_ctx: 8192            # context window (Ollama's default here is 4096); room for prompt + query results, same for both tabs
 keep_alive: 2h
 think: false               # Qwen3.5 thinking mode off: keeps answers fast and token counts comparable
+
+# Step 2: question loop and SQL boundary
+sql_timeout_seconds: 5             # a query is killed after this (worker process)
+ollama_read_timeout_seconds: 120    # longest wait for the next piece of a model reply
+run_log_dir: runs                   # one JSON-lines log per question (requests + raw replies)

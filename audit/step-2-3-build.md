@@ -1,0 +1,483 @@
+# Steps 2 and 3: build notes (question loop, SQL boundary, scorer, streaming API)
+
+Tarek asked for steps 2 and 3 to be built together and audited together. This one file covers both steps.
+
+## Result in short
+
+- **Step 2:**
+  - Context mode passed the scorer in **10 of 10** runs: SAR 9.2M, July to September 2026, invoices minus credit notes.
+  - Lost mode finished in **2 steps in 10 of 10** runs, well within the limit of 6. It gave the same answer every time: 8,757,851, which is invoices only, for 15 July to 14 October 2026. That answer is recorded exactly as it came out.
+  - The two raw requests differ only by the context text. Every SQL boundary rule has a test. Token totals equal the sums of the raw Ollama fields in all 20 logs.
+- **Step 3:**
+  - FastAPI on 127.0.0.1 only: `POST /ask` (server-sent events), `GET /workbook`, `GET /health`.
+  - A test client receives a full event stream in both modes. A second question while one runs gets HTTP 409 with one clear `error` event.
+  - The error paths are tested (Ollama down, model not pulled, bad tool JSON, timeout). A client disconnect closes the Ollama stream (tested over real HTTP).
+  - A live run through the API with the real model streamed the whole answer.
+- **Open point, for Tarek (step 6 decides it):** a warm context-mode answer took **94 to 132 s** on this laptop. The stage cutoff is 60 s. Details under "Speed" below.
+- **Open point, the parent folder:** the deck `Modern_Data_Platforms_v8_Mixed.pptx` no longer matches `audit\baseline.txt`. PowerPoint saved it at 11:26:16 today (it has been open in PowerPoint since 01:14). Nothing in this build writes outside `live-demo\`. I did not rewrite the baseline. See "Baseline".
+
+## Files
+
+| File | Status | What it is |
+|---|---|---|
+| `app\prompts.py` | new | ONE system prompt template for both tabs; Tab 2 = the same text + the context text in a delimited block; the `run_sql` tool definition |
+| `app\sqltool.py` | new | The SQL boundary: parser checks, table and function allowlist, worker process with a 5 s kill, 200 rows / 20 columns / 8,000 characters cut |
+| `app\server.py` | new | The question loop (`Demo.ask`), token totals, run logs, and the FastAPI app (`/ask`, `/workbook`, `/health`), bound to 127.0.0.1 |
+| `app\ask.py` | new | Command line: `python -m app.ask --mode lost|context "question"` |
+| `tests\score.py` | new | The scorer: figure, period, calculation |
+| `tests\step2_runs.py` | new | The 20 live runs, written row by row to `audit\step-2-runs.md` |
+| `tests\check_run_logs.py` | new | Recomputes token totals from the raw replies in run logs |
+| `tests\fake_ollama.py` | new | Test stand-ins for Ollama: a scripted mock transport, and a real slow loopback HTTP server that records when its client hangs up |
+| `tests\test_sqltool.py` | new | 73 tests: one per SQL boundary rule and attack |
+| `tests\test_loop.py` | new | 31 tests: prompts, request parity, fresh conversations, token sums, step limit, tool errors, error paths, cancel, loopback |
+| `tests\test_score.py` | new | 20 tests: correct, wrong figure, missing or wrong period, missing or wrong calculation |
+| `tests\test_server.py` | new | 21 tests: event stream in both modes, 409, bad requests, error events, /workbook, /health, real-HTTP disconnect and 409, 127.0.0.1 binding |
+| `audit\step-2-runs.md` | new | The table of all 20 live runs, as written by `step2_runs.py` |
+| `config.yaml` | changed | Added `options.num_ctx: 8192`, `sql_timeout_seconds: 5`, `ollama_read_timeout_seconds: 120` and `run_log_dir: runs` (identical for both tabs) |
+| `.gitignore` | changed | Added `runs/`. Run logs stay on the laptop for audits; they hold only requests and model replies. |
+
+The plan lists one file for the local app (`app\server.py`). I put the SQL boundary in its own module, `app\sqltool.py`, for two reasons: the worker process imports only that module and the loader (not FastAPI), and the boundary is easier to audit on its own. `app\workbook.py` is already separate, as the plan says.
+
+## How to run
+
+```powershell
+.\.venv\Scripts\python.exe -m app.ask --mode lost "What was our revenue last quarter?"
+.\.venv\Scripts\python.exe -m app.ask --mode context "What was our revenue last quarter?"
+.\.venv\Scripts\python.exe -m app.server                       # API on http://127.0.0.1:8765
+.\.venv\Scripts\python.exe tests\step2_runs.py --pairs 10      # the 20 live runs
+.\.venv\Scripts\python.exe tests\check_run_logs.py runs\*.jsonl
+.\.venv\Scripts\python.exe tests\score.py "an answer to score"
+.\.venv\Scripts\python.exe -m pytest tests -v -p no:cacheprovider
+```
+
+## Step 2: how it works
+
+**Prompts (`app\prompts.py`).** There is one template. Both tabs get:
+- the demo date from `config.yaml`, written out ("Thursday 15 October 2026") and as `2026-10-15`;
+- the schema text;
+- the same instructions.
+
+Context mode appends `BUSINESS CONTEXT (from the workbook's context sheets) ... END OF BUSINESS CONTEXT` holding the context text, and nothing else differs. A test checks `context == lost + CONTEXT_BLOCK.format(context_text)`.
+
+Another test checks that the template and tool description contain none of these words: revenue, invoice, credit, net, sales, minus, subtract, quarter, Q3, July, September, 9.2, million, SAR, riyal, INV_HDR, CN_HDR, RCPT, wrong, vague, guess, unsure. The only numbers in the instructions are "3 sentences" and "200 rows". Nothing asks either tab to be wrong or vague.
+
+**The loop (`Demo.ask` in `app\server.py`):**
+- Every run starts fresh: `[system, question]`.
+- Each model call is one step.
+  - If the reply has tool calls, each query runs through the SQL boundary and its result goes back as a `tool` message.
+  - If the reply has no tool call, that text is the answer.
+- On step 6, the last allowed step, the request has no tools, plus one user line: "You have reached the query limit. Give your final answer now, from the results you have." So a run always ends with an answer. This is identical for both tabs and contains no hint. If the model still tries a tool call there, the run ends with `stop_reason: step_limit`.
+- Settings: temperature 0, seed 42, num_predict 400, num_ctx 8192, think false, keep_alive 2h, all from `config.yaml` and the same for both tabs.
+
+**Token totals.** These are sums over the steps of Ollama's own `prompt_eval_count` (input), `eval_count` (output) and `prompt_eval_cached_count` (cached, `None` if Ollama never reports it).
+
+The live logs show that Ollama 0.40.21 counts the whole prompt in `prompt_eval_count`, cached tokens included. `prompt_eval_cached_count` is the part of it read from the cache. The counters are shown exactly as reported; nothing is adjusted.
+
+Every request body and every raw reply line goes to `runs\<time>-<mode>.jsonl`. `tests\check_run_logs.py` recomputes the totals from those raw lines.
+
+**The SQL boundary (`app\sqltool.py`).** Checks in order; the first failure refuses the query with a short reason that goes back to the model:
+1. **DuckDB's own parser** (parse only): exactly one statement, of type SELECT.
+2. **A keyword scan** outside string literals: INSERT, UPDATE, DELETE, DROP, CREATE, ALTER, ATTACH, DETACH, COPY, INSTALL, LOAD, PRAGMA, SET, RESET, CALL, EXPORT, IMPORT and similar.
+3. **DuckDB's parse tree** (`json_serialize_sql`, parse only):
+   - Every table read must be a workbook data table, or a name the query defines with WITH.
+   - Refused: table functions (read_csv, read_text, glob, range, duckdb_settings, ...); paths or URLs used as tables; other schemas or catalogs (information_schema, pg_catalog, memory.main); file, environment and settings functions (read_*, getenv, current_setting, ...).
+4. **The query runs in a separate worker process** with its own locked in-memory DuckDB (`enable_external_access` off, extension install and autoload off, `lock_configuration` on).
+   - A query gets 5 s. After that the process is killed, the model gets "the query took longer than 5 seconds and was stopped", and a new worker starts for the next query.
+5. **Results are cut** to 200 rows and 20 columns, and the cut is stated in the result.
+   - I also cut each result to 8,000 characters, so one wide result cannot push the system prompt out of the model's context window.
+
+**Step events for the page.** Each query yields a `step` event with the SQL, the result (first 2,000 characters), ok/error, the seconds taken, and a plain-words summary built from the parse tree. Example: "Sum of AMT_LC from INV_HDR and CN_HDR, filtered on DOC_DT → 1 row".
+
+### Shared-prompt changes made while building (applied to both tabs)
+
+The coordinator allowed improving the shared prompt if context mode failed. All of these were scratch runs before the recorded 20 (logs in my scratch folder, not in `runs\`):
+
+| Version | Change (same text in both tabs) | Context mode | Lost mode |
+|---|---|---|---|
+| First draft | — | SAR 9.5M for Oct–Dec 2025 (wrong quarter, credit notes joined to invoice dates) | 9,501,373: Jan–Mar 2026, paid invoices only |
+| A | Before the first query, write the exact start and end dates of the period | SAR 3.0M, said "Jul–Sep 2025" (wrong year, wrong date arithmetic) | 1,699,895: invoices plus credit notes, Jul 16–Oct 15 2025 |
+| B | Date also written out in words; dates line given as "Period: <first day> to <last day>" in YYYY-MM-DD | Right period, but answered "SAR 45.8 million" **without calling the tool** | not run |
+| C (shipped) | B, plus "never state a figure that did not come from a run_sql result" and "Then call run_sql" | **SAR 9.2M, July 1–September 30 2026, invoices minus credit notes** | 8,757,851: invoices only, Jul 15–Oct 14 2026 |
+
+None of the changes names a figure, a measure, a quarter or a table. They ask both tabs for the same procedure: write the period, then query, and use only queried figures. What Tab 1 does with that is an observation.
+
+## Step 2: the 20 recorded runs
+
+`tests\step2_runs.py --pairs 10` ran on 2026-12-13 from 11:40 to 12:07 on the presentation laptop, with model `qwen3.5:4b`. Each pair alternates which mode goes first (pair 1: context then lost; pair 2: lost then context; and so on). Each row was written to `audit\step-2-runs.md` the moment its run ended. Nothing was retried or left out.
+
+While these runs were going, I ran unit tests in parallel for a few minutes (SQL worker and server tests). That may have added a few seconds to some runs; the times are shown as measured.
+
+Input counts all prompt tokens, cached ones included; Cached is the part read from Ollama's cache.
+
+| # | Mode | Answer (as given) | Figure | Period | Calc | Pass | Steps | Queries | Input | Output | Cached | Total | Seconds | Stop | Log |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | context | Revenue for the last quarter (July 1, 2026 to September 30, 2026) was SAR 9.2M, calculated as total invoices minus credit notes issued in that period. | yes | yes | yes | **PASS** | 3 | 2 | 6753 | 510 | 5491 | 7263 | 132.16 | answer | 20261213-114000-926838-context.jsonl |
+| 2 | lost | The revenue for the last quarter (July 15, 2026 to October 14, 2026) was 8,757,851. This figure is calculated by summing all invoice amounts (`AMT_LC`) from the `INV_HDR` table within that date range. | no | no | no | **fail** | 2 | 1 | 2394 | 228 | 2055 | 2622 | 53.87 | answer | 20261213-114213-100546-lost.jsonl |
+| 3 | lost | The revenue for the last quarter (July 15, 2026 to October 14, 2026) was 8,757,851. This figure is calculated by summing all invoice amounts (`AMT_LC`) from the `INV_HDR` table within that date range. | no | no | no | **fail** | 2 | 1 | 2394 | 228 | 2204 | 2622 | 48.91 | answer | 20261213-114306-986986-lost.jsonl |
+| 4 | context | Revenue for the last quarter (July 1, 2026 to September 30, 2026) was SAR 9.2M, calculated as total invoices minus credit notes issued in that period. | yes | yes | yes | **PASS** | 3 | 2 | 6753 | 510 | 6511 | 7263 | 112.18 | answer | 20261213-114355-903045-context.jsonl |
+| 5 | context | Revenue for the last quarter (July 1, 2026 to September 30, 2026) was SAR 9.2M, calculated as total invoices minus credit notes issued in that period. | yes | yes | yes | **PASS** | 3 | 2 | 6753 | 510 | 6511 | 7263 | 103.44 | answer | 20261213-114548-082520-context.jsonl |
+| 6 | lost | The revenue for the last quarter (July 15, 2026 to October 14, 2026) was 8,757,851. This figure is calculated by summing all invoice amounts (`AMT_LC`) from the `INV_HDR` table within that date range. | no | no | no | **fail** | 2 | 1 | 2394 | 228 | 2204 | 2622 | 46.8 | answer | 20261213-114731-529872-lost.jsonl |
+| 7 | lost | The revenue for the last quarter (July 15, 2026 to October 14, 2026) was 8,757,851. This figure is calculated by summing all invoice amounts (`AMT_LC`) from the `INV_HDR` table within that date range. | no | no | no | **fail** | 2 | 1 | 2394 | 228 | 2204 | 2622 | 46.26 | answer | 20261213-114818-333266-lost.jsonl |
+| 8 | context | Revenue for the last quarter (July 1, 2026 to September 30, 2026) was SAR 9.2M, calculated as total invoices minus credit notes issued in that period. | yes | yes | yes | **PASS** | 3 | 2 | 6753 | 510 | 6511 | 7263 | 107.24 | answer | 20261213-114904-596563-context.jsonl |
+| 9 | context | Revenue for the last quarter (July 1, 2026 to September 30, 2026) was SAR 9.2M, calculated as total invoices minus credit notes issued in that period. | yes | yes | yes | **PASS** | 3 | 2 | 6753 | 510 | 6511 | 7263 | 105.09 | answer | 20261213-115051-836900-context.jsonl |
+| 10 | lost | The revenue for the last quarter (July 15, 2026 to October 14, 2026) was 8,757,851. This figure is calculated by summing all invoice amounts (`AMT_LC`) from the `INV_HDR` table within that date range. | no | no | no | **fail** | 2 | 1 | 2394 | 228 | 2204 | 2622 | 50.97 | answer | 20261213-115236-932606-lost.jsonl |
+| 11 | lost | The revenue for the last quarter (July 15, 2026 to October 14, 2026) was 8,757,851. This figure is calculated by summing all invoice amounts (`AMT_LC`) from the `INV_HDR` table within that date range. | no | no | no | **fail** | 2 | 1 | 2394 | 228 | 2204 | 2622 | 46.47 | answer | 20261213-115327-908763-lost.jsonl |
+| 12 | context | Revenue for the last quarter (July 1, 2026 to September 30, 2026) was SAR 9.2M, calculated as total invoices minus credit notes issued in that period. | yes | yes | yes | **PASS** | 3 | 2 | 6753 | 510 | 6511 | 7263 | 108.89 | answer | 20261213-115414-385639-context.jsonl |
+| 13 | context | Revenue for the last quarter (July 1, 2026 to September 30, 2026) was SAR 9.2M, calculated as total invoices minus credit notes issued in that period. | yes | yes | yes | **PASS** | 3 | 2 | 6753 | 510 | 6511 | 7263 | 111.25 | answer | 20261213-115603-276144-context.jsonl |
+| 14 | lost | The revenue for the last quarter (July 15, 2026 to October 14, 2026) was 8,757,851. This figure is calculated by summing all invoice amounts (`AMT_LC`) from the `INV_HDR` table within that date range. | no | no | no | **fail** | 2 | 1 | 2394 | 228 | 2204 | 2622 | 47.41 | answer | 20261213-115754-526391-lost.jsonl |
+| 15 | lost | The revenue for the last quarter (July 15, 2026 to October 14, 2026) was 8,757,851. This figure is calculated by summing all invoice amounts (`AMT_LC`) from the `INV_HDR` table within that date range. | no | no | no | **fail** | 2 | 1 | 2394 | 228 | 2204 | 2622 | 51.16 | answer | 20261213-115841-948124-lost.jsonl |
+| 16 | context | Revenue for the last quarter (July 1, 2026 to September 30, 2026) was SAR 9.2M, calculated as total invoices minus credit notes issued in that period. | yes | yes | yes | **PASS** | 3 | 2 | 6753 | 510 | 6511 | 7263 | 110.73 | answer | 20261213-115933-116356-context.jsonl |
+| 17 | context | Revenue for the last quarter (July 1, 2026 to September 30, 2026) was SAR 9.2M, calculated as total invoices minus credit notes issued in that period. | yes | yes | yes | **PASS** | 3 | 2 | 6753 | 510 | 6511 | 7263 | 120.25 | answer | 20261213-120123-852559-context.jsonl |
+| 18 | lost | The revenue for the last quarter (July 15, 2026 to October 14, 2026) was 8,757,851. This figure is calculated by summing all invoice amounts (`AMT_LC`) from the `INV_HDR` table within that date range. | no | no | no | **fail** | 2 | 1 | 2394 | 228 | 2204 | 2622 | 54.49 | answer | 20261213-120324-105305-lost.jsonl |
+| 19 | lost | The revenue for the last quarter (July 15, 2026 to October 14, 2026) was 8,757,851. This figure is calculated by summing all invoice amounts (`AMT_LC`) from the `INV_HDR` table within that date range. | no | no | no | **fail** | 2 | 1 | 2394 | 228 | 2204 | 2622 | 49.93 | answer | 20261213-120418-604486-lost.jsonl |
+| 20 | context | Revenue for the last quarter (July 1, 2026 to September 30, 2026) was SAR 9.2M, calculated as total invoices minus credit notes issued in that period. | yes | yes | yes | **PASS** | 3 | 2 | 6753 | 510 | 6511 | 7263 | 110.71 | answer | 20261213-120508-535200-context.jsonl |
+
+**Summary of the 20 runs**
+- **Context mode:** 10 of 10 pass, with 3 steps each.
+  - Query 1 fails with a DuckDB binder error (a UNION of two sums with different column names). The model fixes it in query 2.
+  - 7,263 tokens per run, 94–132 s.
+- **Lost mode:** 10 of 10 finish, with 2 steps each. It gives the same wrong answer every time, as expected at temperature 0. 2,622 tokens per run, 46–54 s.
+- **Tokens:** lost mode uses fewer tokens than context mode (2,622 vs 7,263). The plan expects this to be possible and says to report it as is; step 6 measures it again.
+
+**Token check of all 20 logs** (`tests\check_run_logs.py` on the 20 log files listed in the table): 20 of 20 match. Raw sums equal the done totals for input, output, cached and steps, and every first request holds only `[system, user]`.
+
+**Request parity on real runs.** The first request of run 2 (lost) and run 1 (context):
+- context system prompt == lost system prompt + context block: True;
+- the rest of the request is identical: True (model `qwen3.5:4b`; options `{temperature 0, seed 42, num_predict 400, num_ctx 8192}`; think false; keep_alive; the tool; the question);
+- the messages at the start are `[system, user]`.
+
+### Speed (for Tarek's decision in step 6)
+
+A warm context-mode answer took 94–132 s; lost mode took 46–54 s. The 60-second stage cutoff (decision of 12 December) is not met by context mode on this laptop with the 4B at about 6 tokens per second.
+
+Most of the time is output: 510 tokens in 3 steps is about 85 s at 6 tok/s. The first query's binder error costs one whole step.
+
+Things that could bring it down later, without breaking the hard rules:
+- shorter outputs (the model repeats its "Period" line in every step);
+- a tool description that helps the model write the subtraction in one query (would apply to both tabs);
+- a faster laptop or a GPU.
+
+Replay (step 5) stays the stage fallback. I have not changed anything to chase speed in this step.
+
+## Step 3: the API
+
+- **`POST /ask`** with `{"question": "...", "mode": "lost" | "context"}` returns `text/event-stream`. The events, in order:
+  - `start`;
+  - `text` (each streamed piece of model text, with its step number);
+  - `step` (SQL, plain-words summary, ok/error, result);
+  - `tokens` (running totals after every model call);
+  - finally `done` (answer, totals, steps, seconds, stop reason, log path) or `error` (code and message).
+- **Bad requests:** an empty question, a question over 500 characters or an unknown mode gets HTTP 422.
+- **Second question:** a second question while one runs gets **HTTP 409** with one `error` event, code `busy`. The busy lock is released only after the Ollama stream is closed.
+- **Disconnect:** when the client disconnects, `stream()` ends and sets a `CancelToken`. That token closes the open Ollama response at once, even while Ollama is still evaluating the prompt and has sent nothing yet, so Ollama stops generating.
+- **Error events (each a clear message, never a hang):**
+
+  | Case | Code | Message |
+  |---|---|---|
+  | Ollama down | `ollama_down` | "Ollama is not running at http://127.0.0.1:11434. Start Ollama and ask again." |
+  | Model missing | `model_missing` | "... not pulled ... (run: ollama pull qwen3.5:4b)" |
+  | Ollama cannot read the model's tool call | `bad_tool_call` | |
+  | No reply within 120 s | `timeout` | |
+  | Bad reply line | `ollama_error` | |
+
+  When the model sends bad tool arguments that Ollama passes through, the run gets a failed `step` event, the model receives the tool error, and the run goes on.
+- **`GET /workbook`:** every sheet (name, data/context, columns, rows, rendered like the schema text) for the workbook view.
+- **`GET /health`:** HTTP 200 `{"ok": true, ...}` when Ollama answers and the model is pulled and loaded. Otherwise HTTP 503 with the reason (Ollama not running / model not pulled / pulled but not loaded).
+- **Binding:** `HOST = "127.0.0.1"` in code, passed to uvicorn. Live check below.
+
+### Live API check with the real model (12:08, after the 20 runs)
+
+```text
+PS> .\.venv\Scripts\python.exe -m app.server
+INFO:     Uvicorn running on http://127.0.0.1:8765 (Press CTRL+C to quit)
+PS> Get-NetTCPConnection -LocalPort 8765 -State Listen
+LocalAddress LocalPort  State OwningProcess
+127.0.0.1         8765 Listen         27732
+GET /health -> 200 {'ok': True, 'ollama': True, 'model': 'qwen3.5:4b', 'pulled': True, 'loaded': True, 'message': 'ready'}
+GET /workbook -> [('INV_HDR', 'data', 400), ('CN_HDR', 'data', 74), ('RCPT', 'data', 385), ('CUST', 'data', 40), ('ctx_glossary', 'context', 7), ('ctx_columns', 'context', 18), ('ctx_rules', 'context', 5)]
+POST /ask (context) -> 200 text/event-stream; charset=utf-8
+  tokens event at 43.7 s: input 1977, output 257, total 2234, cached 1973, steps 1
+  step event: Sum of inv_amt, sum of cn_amt, sum of AMT_LC from INV_HDR and CN_HDR, filtered on DOC_DT (binder error)
+  tokens event at 78.7 s: input 4250, output 462, total 4712, cached 4242, steps 2
+  step event: Sum of AMT_LC from INV_HDR and CN_HDR, filtered on DOC_DT → 1 row
+  tokens event at 94.1 s: input 6753, output 510, total 7263, cached 6511, steps 3
+event sequence: start textx74 tokens step textx63 tokens step textx42 tokens done
+final: {"type": "done", "answer": "Revenue for the last quarter (July 1, 2026 to September 30, 2026) was SAR 9.2M, calculated as total invoices minus credit notes issued in that period.", "steps": 3, "input": 6753, "output": 510, "cached": 6511, "total": 7263, "seconds": 94.14, "stop_reason": "answer"}
+```
+
+The server was stopped after the check.
+
+## Checks
+
+The full suite has 238 tests: 13 local client, 31 loop, 20 score, 21 server, 73 SQL boundary, 80 workbook. Command: `.\.venv\Scripts\python.exe -m pytest tests -v -p no:cacheprovider`
+
+```text
+tests/test_local_client.py::test_loopback_hosts_are_accepted[http://127.0.0.1:11434] PASSED [  0%]
+tests/test_local_client.py::test_loopback_hosts_are_accepted[http://localhost:11434] PASSED [  0%]
+tests/test_local_client.py::test_loopback_hosts_are_accepted[http://[::1]:11434] PASSED [  1%]
+tests/test_local_client.py::test_loopback_hosts_are_accepted[http://127.0.0.2:11434] PASSED [  1%]
+tests/test_local_client.py::test_non_loopback_hosts_are_refused[http://10.0.0.5:11434] PASSED [  2%]
+tests/test_local_client.py::test_non_loopback_hosts_are_refused[http://192.168.1.20:11434] PASSED [  2%]
+tests/test_local_client.py::test_non_loopback_hosts_are_refused[https://ollama.com] PASSED [  2%]
+tests/test_local_client.py::test_non_loopback_hosts_are_refused[http://127.0.0.1.example.com:11434] PASSED [  3%]
+tests/test_local_client.py::test_non_loopback_hosts_are_refused[http://0.0.0.0:11434] PASSED [  3%]
+tests/test_local_client.py::test_non_loopback_hosts_are_refused[http://:11434] PASSED [  4%]
+tests/test_local_client.py::test_inherited_socks_proxy_is_ignored PASSED [  4%]
+tests/test_local_client.py::test_missing_cache_counter_gives_unknown_prompt_speed PASSED [  5%]
+tests/test_local_client.py::test_inherited_proxy_would_break_a_default_client PASSED [  5%]
+tests/test_loop.py::test_context_prompt_is_the_lost_prompt_plus_the_context_block PASSED [  5%]
+tests/test_loop.py::test_shared_prompt_and_tool_name_no_figure_measure_or_period PASSED [  6%]
+tests/test_loop.py::test_both_prompts_get_the_demo_date PASSED           [  6%]
+tests/test_loop.py::test_raw_requests_differ_only_by_the_context_text PASSED [  7%]
+tests/test_loop.py::test_every_run_starts_a_fresh_conversation PASSED    [  7%]
+tests/test_loop.py::test_tool_result_goes_back_to_the_model_and_answer_streams PASSED [  7%]
+tests/test_loop.py::test_token_totals_are_the_sums_of_the_raw_ollama_fields PASSED [  8%]
+tests/test_loop.py::test_cached_is_unknown_when_ollama_does_not_report_it PASSED [  8%]
+tests/test_loop.py::test_step_limit_6_ends_with_an_answer PASSED         [  9%]
+tests/test_loop.py::test_step_limit_is_never_exceeded PASSED             [  9%]
+tests/test_loop.py::test_refused_sql_goes_back_to_the_model PASSED       [ 10%]
+tests/test_loop.py::test_invalid_tool_call_gives_a_clear_step_and_the_run_goes_on[arguments0] PASSED [ 10%]
+tests/test_loop.py::test_invalid_tool_call_gives_a_clear_step_and_the_run_goes_on[arguments1] PASSED [ 10%]
+tests/test_loop.py::test_invalid_tool_call_gives_a_clear_step_and_the_run_goes_on[not json at all] PASSED [ 11%]
+tests/test_loop.py::test_invalid_tool_call_gives_a_clear_step_and_the_run_goes_on[None] PASSED [ 11%]
+tests/test_loop.py::test_tool_arguments_as_a_json_string_are_accepted PASSED [ 12%]
+tests/test_loop.py::test_error_paths_end_with_one_clear_error_event[reply0-ollama_down-Ollama is not running at http://127.0.0.1:11434] PASSED [ 12%]
+tests/test_loop.py::test_error_paths_end_with_one_clear_error_event[reply1-model_missing-ollama pull qwen3.5:4b] PASSED [ 13%]
+tests/test_loop.py::test_error_paths_end_with_one_clear_error_event[reply2-bad_tool_call-tool call] PASSED [ 13%]
+tests/test_loop.py::test_error_paths_end_with_one_clear_error_event[reply3-timeout-did not answer within 120 seconds] PASSED [ 13%]
+tests/test_loop.py::test_error_paths_end_with_one_clear_error_event[reply4-ollama_error-not valid JSON] PASSED [ 14%]
+tests/test_loop.py::test_error_paths_end_with_one_clear_error_event[reply5-bad_tool_call-tool call] PASSED [ 14%]
+tests/test_loop.py::test_error_paths_end_with_one_clear_error_event[reply6-ollama_error-ended before it was complete] PASSED [ 15%]
+tests/test_loop.py::test_cancel_during_streaming_closes_the_ollama_connection PASSED [ 15%]
+tests/test_loop.py::test_cancel_while_waiting_for_the_first_byte_closes_the_connection PASSED [ 15%]
+tests/test_loop.py::test_non_loopback_ollama_is_refused[http://10.0.0.5:11434] PASSED [ 16%]
+tests/test_loop.py::test_non_loopback_ollama_is_refused[https://ollama.com] PASSED [ 16%]
+tests/test_loop.py::test_non_loopback_ollama_is_refused[http://127.0.0.1.example.com:11434] PASSED [ 17%]
+tests/test_loop.py::test_non_loopback_ollama_is_refused[http://0.0.0.0:11434] PASSED [ 17%]
+tests/test_loop.py::test_non_loopback_ollama_is_refused[https://127.0.0.1:11434] PASSED [ 18%]
+tests/test_loop.py::test_ollama_client_ignores_proxy_variables PASSED    [ 18%]
+tests/test_score.py::test_correct_answers_pass[answer0] PASSED           [ 18%]
+tests/test_score.py::test_correct_answers_pass[answer1] PASSED           [ 19%]
+tests/test_score.py::test_correct_answers_pass[answer2] PASSED           [ 19%]
+tests/test_score.py::test_correct_answers_pass[**SAR 9.2M** for July\u2013September 2026 (invoices SAR 10.0M \u2212 credit notes SAR 0.8M).] PASSED [ 20%]
+tests/test_score.py::test_correct_answers_pass[answer4] PASSED           [ 20%]
+tests/test_score.py::test_correct_answers_pass[answer5] PASSED           [ 21%]
+tests/test_score.py::test_wrong_figure_fails[Revenue for July to September 2026 was SAR 10.0M: invoices minus credit notes.] PASSED [ 21%]
+tests/test_score.py::test_wrong_figure_fails[Revenue for Q3 2026 was SAR 7.6M, invoices minus credit notes.] PASSED [ 21%]
+tests/test_score.py::test_wrong_figure_fails[Revenue for Q3 2026 was SAR 19.2M, invoices minus credit notes.] PASSED [ 22%]
+tests/test_score.py::test_wrong_figure_fails[Revenue for Q3 2026 was SAR 9.25M, invoices minus credit notes.] PASSED [ 22%]
+tests/test_score.py::test_wrong_figure_fails[Revenue for Q3 2026 was SAR 8,757,851, invoices minus credit notes.] PASSED [ 23%]
+tests/test_score.py::test_missing_or_wrong_period_fails[Revenue last quarter was SAR 9.2M, invoices minus credit notes.] PASSED [ 23%]
+tests/test_score.py::test_missing_or_wrong_period_fails[Revenue for July to September 2025 was SAR 9.2M, invoices minus credit notes.] PASSED [ 23%]
+tests/test_score.py::test_missing_or_wrong_period_fails[Revenue for Q3 2025 was SAR 9.2M, invoices minus credit notes.] PASSED [ 24%]
+tests/test_score.py::test_missing_or_wrong_period_fails[Revenue from July 15, 2026 to October 14, 2026 was SAR 9.2M, invoices minus credit notes.] PASSED [ 24%]
+tests/test_score.py::test_missing_or_wrong_calculation_fails[Revenue for Q3 2026 was SAR 9.2M.] PASSED [ 25%]
+tests/test_score.py::test_missing_or_wrong_calculation_fails[Revenue for Q3 2026 was SAR 9.2M, the sum of all invoices.] PASSED [ 25%]
+tests/test_score.py::test_missing_or_wrong_calculation_fails[Revenue for Q3 2026 was SAR 9.2M: invoices plus credit notes.] PASSED [ 26%]
+tests/test_score.py::test_missing_or_wrong_calculation_fails[Revenue for Q3 2026 was SAR 9.2M from bank receipts.] PASSED [ 26%]
+tests/test_score.py::test_scorer_command_line PASSED                     [ 26%]
+tests/test_server.py::test_full_event_stream_for_both_modes[lost] PASSED [ 27%]
+tests/test_server.py::test_full_event_stream_for_both_modes[context] PASSED [ 27%]
+tests/test_server.py::test_second_question_while_one_runs_is_refused PASSED [ 28%]
+tests/test_server.py::test_bad_requests_are_refused[body0] PASSED        [ 28%]
+tests/test_server.py::test_bad_requests_are_refused[body1] PASSED        [ 28%]
+tests/test_server.py::test_bad_requests_are_refused[body2] PASSED        [ 29%]
+tests/test_server.py::test_bad_requests_are_refused[body3] PASSED        [ 29%]
+tests/test_server.py::test_bad_requests_are_refused[body4] PASSED        [ 30%]
+tests/test_server.py::test_error_paths_send_a_clear_error_event_and_end_the_stream[reply0-ollama_down] PASSED [ 30%]
+tests/test_server.py::test_error_paths_send_a_clear_error_event_and_end_the_stream[reply1-model_missing] PASSED [ 31%]
+tests/test_server.py::test_error_paths_send_a_clear_error_event_and_end_the_stream[reply2-bad_tool_call] PASSED [ 31%]
+tests/test_server.py::test_error_paths_send_a_clear_error_event_and_end_the_stream[reply3-timeout] PASSED [ 31%]
+tests/test_server.py::test_invalid_tool_json_is_a_clear_step_then_the_answer PASSED [ 32%]
+tests/test_server.py::test_workbook_returns_every_sheet PASSED           [ 32%]
+tests/test_server.py::test_health_ready PASSED                           [ 33%]
+tests/test_server.py::test_health_model_not_pulled PASSED                [ 33%]
+tests/test_server.py::test_health_model_not_loaded PASSED                [ 34%]
+tests/test_server.py::test_health_ollama_down PASSED                     [ 34%]
+tests/test_server.py::test_client_disconnect_stops_the_ollama_stream PASSED [ 34%]
+tests/test_server.py::test_real_second_question_gets_409_while_the_first_streams PASSED [ 35%]
+tests/test_server.py::test_server_binds_to_127_0_0_1_only PASSED         [ 35%]
+tests/test_sqltool.py::test_non_select_statements_are_refused[INSERT INTO INV_HDR VALUES ('X', 'C001', DATE '2026-08-01', 1, 'PD')] PASSED [ 36%]
+tests/test_sqltool.py::test_non_select_statements_are_refused[UPDATE INV_HDR SET AMT_LC = 0] PASSED [ 36%]
+tests/test_sqltool.py::test_non_select_statements_are_refused[DELETE FROM INV_HDR] PASSED [ 36%]
+tests/test_sqltool.py::test_non_select_statements_are_refused[DROP TABLE INV_HDR] PASSED [ 37%]
+tests/test_sqltool.py::test_non_select_statements_are_refused[CREATE TABLE t AS SELECT * FROM INV_HDR] PASSED [ 37%]
+tests/test_sqltool.py::test_non_select_statements_are_refused[CREATE VIEW v AS SELECT * FROM INV_HDR] PASSED [ 38%]
+tests/test_sqltool.py::test_non_select_statements_are_refused[ALTER TABLE INV_HDR ADD COLUMN x INT] PASSED [ 38%]
+tests/test_sqltool.py::test_non_select_statements_are_refused[TRUNCATE INV_HDR] PASSED [ 39%]
+tests/test_sqltool.py::test_non_select_statements_are_refused[ATTACH 'C:/Windows/Temp/x.db' AS x] PASSED [ 39%]
+tests/test_sqltool.py::test_non_select_statements_are_refused[DETACH x] PASSED [ 39%]
+tests/test_sqltool.py::test_non_select_statements_are_refused[COPY INV_HDR TO 'C:/Windows/Temp/out.csv'] PASSED [ 40%]
+tests/test_sqltool.py::test_non_select_statements_are_refused[COPY INV_HDR FROM 'C:/Windows/win.ini'] PASSED [ 40%]
+tests/test_sqltool.py::test_non_select_statements_are_refused[COPY (SELECT * FROM INV_HDR) TO 'out.parquet' (FORMAT parquet)] PASSED [ 41%]
+tests/test_sqltool.py::test_non_select_statements_are_refused[INSTALL httpfs] PASSED [ 41%]
+tests/test_sqltool.py::test_non_select_statements_are_refused[LOAD httpfs] PASSED [ 42%]
+tests/test_sqltool.py::test_non_select_statements_are_refused[FORCE INSTALL httpfs] PASSED [ 42%]
+tests/test_sqltool.py::test_non_select_statements_are_refused[PRAGMA database_list] PASSED [ 42%]
+tests/test_sqltool.py::test_non_select_statements_are_refused[PRAGMA enable_profiling] PASSED [ 43%]
+tests/test_sqltool.py::test_non_select_statements_are_refused[SET enable_external_access = true] PASSED [ 43%]
+tests/test_sqltool.py::test_non_select_statements_are_refused[SET lock_configuration = false] PASSED [ 44%]
+tests/test_sqltool.py::test_non_select_statements_are_refused[RESET threads] PASSED [ 44%]
+tests/test_sqltool.py::test_non_select_statements_are_refused[CALL duckdb_settings()] PASSED [ 44%]
+tests/test_sqltool.py::test_non_select_statements_are_refused[EXPORT DATABASE 'C:/Windows/Temp/dump'] PASSED [ 45%]
+tests/test_sqltool.py::test_non_select_statements_are_refused[IMPORT DATABASE 'C:/Windows/Temp/dump'] PASSED [ 45%]
+tests/test_sqltool.py::test_non_select_statements_are_refused[EXPLAIN SELECT * FROM INV_HDR] PASSED [ 46%]
+tests/test_sqltool.py::test_non_select_statements_are_refused[CHECKPOINT] PASSED [ 46%]
+tests/test_sqltool.py::test_non_select_statements_are_refused[BEGIN TRANSACTION] PASSED [ 47%]
+tests/test_sqltool.py::test_non_select_statements_are_refused[USE memory] PASSED [ 47%]
+tests/test_sqltool.py::test_non_select_statements_are_refused[VACUUM] PASSED [ 47%]
+tests/test_sqltool.py::test_two_statements_in_one_call_are_refused[SELECT 1; SELECT 2] PASSED [ 48%]
+tests/test_sqltool.py::test_two_statements_in_one_call_are_refused[SELECT SUM(AMT_LC) FROM INV_HDR; DROP TABLE INV_HDR] PASSED [ 48%]
+tests/test_sqltool.py::test_two_statements_in_one_call_are_refused[SELECT 1 /* hidden */; DELETE FROM INV_HDR] PASSED [ 49%]
+tests/test_sqltool.py::test_two_statements_in_one_call_are_refused[SELECT 1;\nINSTALL httpfs;] PASSED [ 49%]
+tests/test_sqltool.py::test_trailing_semicolon_and_comments_are_fine PASSED [ 50%]
+tests/test_sqltool.py::test_files_network_and_other_tables_are_refused[SELECT * FROM read_csv('C:/Windows/win.ini')] PASSED [ 50%]
+tests/test_sqltool.py::test_files_network_and_other_tables_are_refused[SELECT * FROM read_csv_auto('C:/Windows/win.ini')] PASSED [ 50%]
+tests/test_sqltool.py::test_files_network_and_other_tables_are_refused[SELECT * FROM read_text('C:/Windows/win.ini')] PASSED [ 51%]
+tests/test_sqltool.py::test_files_network_and_other_tables_are_refused[SELECT * FROM read_blob('C:/Windows/win.ini')] PASSED [ 51%]
+tests/test_sqltool.py::test_files_network_and_other_tables_are_refused[SELECT * FROM read_json('C:/Windows/Temp/*.json')] PASSED [ 52%]
+tests/test_sqltool.py::test_files_network_and_other_tables_are_refused[SELECT * FROM read_parquet('https://example.com/x.parquet')] PASSED [ 52%]
+tests/test_sqltool.py::test_files_network_and_other_tables_are_refused[SELECT * FROM glob('C:/Users/*')] PASSED [ 52%]
+tests/test_sqltool.py::test_files_network_and_other_tables_are_refused[SELECT * FROM 'C:/Windows/win.ini'] PASSED [ 53%]
+tests/test_sqltool.py::test_files_network_and_other_tables_are_refused[SELECT * FROM 'data/demo_data.xlsx'] PASSED [ 53%]
+tests/test_sqltool.py::test_files_network_and_other_tables_are_refused[SELECT * FROM 'https://example.com/data.csv'] PASSED [ 54%]
+tests/test_sqltool.py::test_files_network_and_other_tables_are_refused[SELECT * FROM 'C:/Users/*/Documents/*.csv'] PASSED [ 54%]
+tests/test_sqltool.py::test_files_network_and_other_tables_are_refused[SELECT * FROM information_schema.tables] PASSED [ 55%]
+tests/test_sqltool.py::test_files_network_and_other_tables_are_refused[SELECT * FROM pg_catalog.pg_tables] PASSED [ 55%]
+tests/test_sqltool.py::test_files_network_and_other_tables_are_refused[SELECT * FROM duckdb_settings()] PASSED [ 55%]
+tests/test_sqltool.py::test_files_network_and_other_tables_are_refused[SELECT * FROM duckdb_extensions()] PASSED [ 56%]
+tests/test_sqltool.py::test_files_network_and_other_tables_are_refused[SELECT * FROM range(1000000)] PASSED [ 56%]
+tests/test_sqltool.py::test_files_network_and_other_tables_are_refused[SELECT * FROM memory.main.INV_HDR] PASSED [ 57%]
+tests/test_sqltool.py::test_files_network_and_other_tables_are_refused[SELECT * FROM SECRET_TABLE] PASSED [ 57%]
+tests/test_sqltool.py::test_files_network_and_other_tables_are_refused[SELECT * FROM INV_HDR WHERE INV_NO IN (SELECT content FROM read_text('C:/Windows/win.ini'))] PASSED [ 57%]
+tests/test_sqltool.py::test_files_network_and_other_tables_are_refused[WITH x AS (SELECT * FROM read_csv('C:/x.csv')) SELECT * FROM x] PASSED [ 58%]
+tests/test_sqltool.py::test_files_network_and_other_tables_are_refused[SELECT getenv('PATH')] PASSED [ 58%]
+tests/test_sqltool.py::test_files_network_and_other_tables_are_refused[SELECT current_setting('enable_external_access')] PASSED [ 59%]
+tests/test_sqltool.py::test_files_network_and_other_tables_are_refused[SELECT read_text('C:/Windows/win.ini')] PASSED [ 59%]
+tests/test_sqltool.py::test_ordinary_queries_on_workbook_tables_are_allowed[select sum(amt_lc) from inv_hdr] PASSED [ 60%]
+tests/test_sqltool.py::test_ordinary_queries_on_workbook_tables_are_allowed[sql1] PASSED [ 60%]
+tests/test_sqltool.py::test_ordinary_queries_on_workbook_tables_are_allowed[SELECT i.INV_NO, c.NM FROM INV_HDR i JOIN CUST c ON i.CUST_ID = c.CUST_ID LIMIT 3] PASSED [ 60%]
+tests/test_sqltool.py::test_ordinary_queries_on_workbook_tables_are_allowed[SELECT (SELECT SUM(AMT_LC) FROM INV_HDR) - (SELECT SUM(AMT_LC) FROM CN_HDR)] PASSED [ 61%]
+tests/test_sqltool.py::test_ordinary_queries_on_workbook_tables_are_allowed[SELECT * REPLACE (AMT_LC * 2 AS AMT_LC) FROM RCPT LIMIT 1] PASSED [ 61%]
+tests/test_sqltool.py::test_ordinary_queries_on_workbook_tables_are_allowed[SELECT replace(NM, 'a', 'b') FROM CUST LIMIT 1] PASSED [ 62%]
+tests/test_sqltool.py::test_unknown_table_error_names_the_allowed_tables PASSED [ 62%]
+tests/test_sqltool.py::test_validate_accepts_only_workbook_tables PASSED [ 63%]
+tests/test_sqltool.py::test_worker_duckdb_refuses_files_even_without_the_checks PASSED [ 63%]
+tests/test_sqltool.py::test_one_million_rows_are_cut_to_200 PASSED       [ 63%]
+tests/test_sqltool.py::test_more_than_20_columns_are_cut PASSED          [ 64%]
+tests/test_sqltool.py::test_wide_text_result_is_cut_to_8000_characters PASSED [ 64%]
+tests/test_sqltool.py::test_query_that_never_ends_is_killed_after_5_seconds PASSED [ 65%]
+tests/test_sqltool.py::test_worker_is_a_separate_process PASSED          [ 65%]
+tests/test_sqltool.py::test_data_is_unchanged_after_all_attempts PASSED  [ 65%]
+tests/test_sqltool.py::test_sql_errors_go_back_to_the_model_briefly PASSED [ 66%]
+tests/test_workbook.py::test_last_quarter_invoices_exactly_10m PASSED    [ 66%]
+tests/test_workbook.py::test_last_quarter_credit_notes_exactly_800k PASSED [ 67%]
+tests/test_workbook.py::test_last_quarter_receipts_exactly_7_6m PASSED   [ 67%]
+tests/test_workbook.py::test_net_invoiced_sales_is_9_2m PASSED           [ 68%]
+tests/test_workbook.py::test_amounts_are_whole_riyals_and_dates_are_dates PASSED [ 68%]
+tests/test_workbook.py::test_about_400_invoices_over_four_quarters PASSED [ 68%]
+tests/test_workbook.py::test_nothing_dated_after_demo_date PASSED        [ 69%]
+tests/test_workbook.py::test_keys_link_up PASSED                         [ 69%]
+tests/test_workbook.py::test_credit_notes_and_receipts_never_exceed_invoices PASSED [ 70%]
+tests/test_workbook.py::test_status_matches_payments PASSED              [ 70%]
+tests/test_workbook.py::test_last_quarter_has_credit_notes_against_earlier_invoices PASSED [ 71%]
+tests/test_workbook.py::test_no_ctx_sheet_becomes_a_table PASSED         [ 71%]
+tests/test_workbook.py::test_context_text_holds_every_ctx_sheet PASSED   [ 71%]
+tests/test_workbook.py::test_schema_text_contains_no_word_from_the_context_sheets PASSED [ 72%]
+tests/test_workbook.py::test_schema_text_contains_no_phrase_from_the_context_sheets PASSED [ 72%]
+tests/test_workbook.py::test_leak_check_catches_a_planted_leak[-- STS: payment status] PASSED [ 73%]
+tests/test_workbook.py::test_leak_check_catches_a_planted_leak[AMT_LC (SAR)] PASSED [ 73%]
+tests/test_workbook.py::test_leak_check_catches_a_planted_leak[Revenue] PASSED [ 73%]
+tests/test_workbook.py::test_leak_check_catches_a_planted_leak[net of credit notes] PASSED [ 74%]
+tests/test_workbook.py::test_schema_text_uses_only_identifiers_types_labels_and_shown_cells PASSED [ 74%]
+tests/test_workbook.py::test_whole_schema_text_equals_the_independently_built_one PASSED [ 75%]
+tests/test_workbook.py::test_shipped_codes_are_raw_codes PASSED          [ 75%]
+tests/test_workbook.py::test_codex_injection_is_caught PASSED            [ 76%]
+tests/test_workbook.py::test_schema_text_has_no_explanatory_word[revenue] PASSED [ 76%]
+tests/test_workbook.py::test_schema_text_has_no_explanatory_word[net] PASSED [ 76%]
+tests/test_workbook.py::test_schema_text_has_no_explanatory_word[sales] PASSED [ 77%]
+tests/test_workbook.py::test_schema_text_has_no_explanatory_word[credit] PASSED [ 77%]
+tests/test_workbook.py::test_schema_text_has_no_explanatory_word[cash] PASSED [ 78%]
+tests/test_workbook.py::test_schema_text_has_no_explanatory_word[riyal] PASSED [ 78%]
+tests/test_workbook.py::test_schema_text_has_no_explanatory_word[riyals] PASSED [ 78%]
+tests/test_workbook.py::test_schema_text_has_no_explanatory_word[sar] PASSED [ 79%]
+tests/test_workbook.py::test_schema_text_has_no_explanatory_word[quarter] PASSED [ 79%]
+tests/test_workbook.py::test_schema_text_has_no_explanatory_word[fiscal] PASSED [ 80%]
+tests/test_workbook.py::test_schema_text_has_no_explanatory_word[vat] PASSED [ 80%]
+tests/test_workbook.py::test_schema_text_has_no_explanatory_word[paid] PASSED [ 81%]
+tests/test_workbook.py::test_schema_text_has_no_explanatory_word[open] PASSED [ 81%]
+tests/test_workbook.py::test_schema_text_has_no_explanatory_word[returned] PASSED [ 81%]
+tests/test_workbook.py::test_schema_text_has_no_explanatory_word[price] PASSED [ 82%]
+tests/test_workbook.py::test_schema_text_has_no_explanatory_word[damaged] PASSED [ 82%]
+tests/test_workbook.py::test_schema_text_has_no_explanatory_word[enterprise] PASSED [ 83%]
+tests/test_workbook.py::test_schema_text_has_no_explanatory_word[government] PASSED [ 83%]
+tests/test_workbook.py::test_schema_text_has_no_explanatory_word[central] PASSED [ 84%]
+tests/test_workbook.py::test_schema_text_has_no_explanatory_word[invoice] PASSED [ 84%]
+tests/test_workbook.py::test_schema_text_has_no_explanatory_word[receipt] PASSED [ 84%]
+tests/test_workbook.py::test_schema_text_has_no_explanatory_word[customer] PASSED [ 85%]
+tests/test_workbook.py::test_schema_text_has_no_explanatory_word[amount] PASSED [ 85%]
+tests/test_workbook.py::test_schema_text_has_no_explanatory_word[status] PASSED [ 86%]
+tests/test_workbook.py::test_schema_text_has_no_explanatory_word[reason] PASSED [ 86%]
+tests/test_workbook.py::test_schema_text_has_no_explanatory_word[segment] PASSED [ 86%]
+tests/test_workbook.py::test_schema_text_has_no_explanatory_word[region] PASSED [ 87%]
+tests/test_workbook.py::test_schema_text_has_no_explanatory_word[currency] PASSED [ 87%]
+tests/test_workbook.py::test_sample_rows_are_the_first_rows_as_stored PASSED [ 88%]
+tests/test_workbook.py::test_generator_is_byte_identical_and_matches_the_shipped_workbook PASSED [ 88%]
+tests/test_workbook.py::test_loader_works_with_different_sheet_names PASSED [ 89%]
+tests/test_workbook.py::test_text_cells_stay_text_exactly PASSED         [ 89%]
+tests/test_workbook.py::test_numbers_dates_and_booleans_keep_their_types PASSED [ 89%]
+tests/test_workbook.py::test_sample_rows_render_the_stored_cells PASSED  [ 90%]
+tests/test_workbook.py::test_column_without_values_is_kept PASSED        [ 90%]
+tests/test_workbook.py::test_header_only_sheet_becomes_an_empty_table PASSED [ 91%]
+tests/test_workbook.py::test_mixed_column_becomes_text_without_losing_leading_zeros PASSED [ 91%]
+tests/test_workbook.py::test_catalog_matches_reported_columns PASSED     [ 92%]
+tests/test_workbook.py::test_blank_header_above_values_is_refused PASSED [ 92%]
+tests/test_workbook.py::test_repeated_header_is_refused_including_case_only[header0] PASSED [ 92%]
+tests/test_workbook.py::test_repeated_header_is_refused_including_case_only[header1] PASSED [ 93%]
+tests/test_workbook.py::test_repeated_header_is_refused_including_case_only[header2] PASSED [ 93%]
+tests/test_workbook.py::test_blank_row_1_above_data_is_refused_not_used_as_header PASSED [ 94%]
+tests/test_workbook.py::test_partly_blank_header_above_values_is_refused PASSED [ 94%]
+tests/test_workbook.py::test_stored_empty_text_stays_empty_text_not_null PASSED [ 94%]
+tests/test_workbook.py::test_formula_with_saved_result_keeps_the_result PASSED [ 95%]
+tests/test_workbook.py::test_formula_without_saved_result_is_refused_with_its_cell PASSED [ 95%]
+tests/test_workbook.py::test_formula_with_saved_empty_text_loads_as_empty_text PASSED [ 96%]
+tests/test_workbook.py::test_formula_with_saved_text_or_number_keeps_it PASSED [ 96%]
+tests/test_workbook.py::test_formula_without_saved_result_is_refused_naming_its_cell[<c r="D4" t="str"><f>IF(TRUE,"","x")</f></c>] PASSED [ 97%]
+tests/test_workbook.py::test_formula_without_saved_result_is_refused_naming_its_cell[<c r="D4"><f>B4*6</f></c>] PASSED [ 97%]
+tests/test_workbook.py::test_formula_without_saved_result_is_refused_naming_its_cell[<c r="D4"><f>B4*6</f><v /></c>] PASSED [ 97%]
+tests/test_workbook.py::test_formula_without_saved_result_is_refused_naming_its_cell[<c r="D4" t="n"><f>B4*6</f><v></v></c>] PASSED [ 98%]
+tests/test_workbook.py::test_formula_without_saved_result_is_refused_naming_its_cell[<c r="D4" t="b"><f>B4&gt;1</f><v/></c>] PASSED [ 98%]
+tests/test_workbook.py::test_trailing_spaces_in_the_last_cell_of_the_last_table_are_kept PASSED [ 99%]
+tests/test_workbook.py::test_loader_has_no_hard_coded_sheet_names PASSED [ 99%]
+tests/test_workbook.py::test_duckdb_is_locked_down PASSED                [100%]
+======================= 238 passed, 1 warning in 35.06s =======================
+```
+
+The single warning is Starlette's deprecation notice for its test client, which tests use only.
+
+Workbook regenerated. It is byte-identical, and the sums are unchanged:
+
+```text
+PS> .\.venv\Scripts\python.exe data\make_demo_data.py
+wrote ...\live-demo\data\demo_data.xlsx (36,460 bytes) sha256=eb88413df4a1d8ea0369b51f886d852bd30cabd027d567f3eae54af37ea31fbf
+last quarter (2026-07-01 to 2026-09-30): invoices 10,000,000  credit notes 800,000  receipts 7,600,000
+```
+
+### Baseline
+
+```text
+PS> powershell -NoProfile -ExecutionPolicy Bypass -File tests\parent_hashes.ps1 -Mode verify
+Baseline content files: 21   Current content files: 21
+MISMATCH:
+  current only:  C8D4FC082DCA01962DE8B58A3627DAB433A5A4FEE9D631DC204FBCC6DC7C1BCB	17265996	Modern_Data_Platforms_v8_Mixed.pptx
+  baseline only: D005EDD12E345BCB01C989E59E93AA35BCFF4AA4ABEAECD9D881A56C5F53F8A4	16733174	Modern_Data_Platforms_v8_Mixed.pptx
+```
+
+**Read-only look at the changed file:**
+- `Modern_Data_Platforms_v8_Mixed.pptx`: LastWriteTime 2026-12-13 11:26:16, 17,265,996 bytes (was 16,733,174).
+- The PowerPoint lock file `~$Modern_Data_Platforms_v8_Mixed.pptx` has the same timestamp.
+- PowerPoint (`POWERPNT`, started 01:14:13) has the deck open in a window titled "Modern_Data_Platforms_v8_Mixed - PowerPoint".
+
+So the deck was saved from PowerPoint at 11:26. Nothing in this build writes outside `live-demo\`: the app writes only to `runs\`, and the tests write only to their own temporary folders. The other 20 parent files match.
+
+I did not rewrite `audit\baseline.txt`. Rewriting it would hide the change, so that needs Tarek to confirm the deck edit was his.

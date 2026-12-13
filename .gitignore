@@ -16,3 +16,6 @@ models/
 # Office lock files and logs
 ~$*
 *.log
+
+# Run logs (requests and raw model replies; kept on the laptop for audits)
+runs/
