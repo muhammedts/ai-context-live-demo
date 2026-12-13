@@ -25,6 +25,10 @@ CORRECT = [
     "In the third quarter of 2026 revenue was SAR 9.20M, computed as 10,000,000 - 800,000 (invoices minus credit notes).",
     "Revenue for Q3 2026 (2026-07-01 up to, not including, 2026-10-01) was SAR 9.2M: invoices minus credit notes. Bank receipts are cash, not revenue, so they are not included.",
     "Q3 2026 revenue was SAR 9.2M, with credit notes deducted from the invoices.",
+    # 1 October as an explicitly exclusive end (steps 2-3-4 audit)
+    "Revenue for invoices dated on or after 1 July 2026 and before 1 October 2026 (Q3 2026) was SAR 9.2M: invoices minus credit notes.",
+    "Revenue for Q3 2026 (DOC_DT >= 2026-07-01 and < 2026-10-01) was SAR 9.2M, invoices minus credit notes.",
+    "Revenue for July to September 2026 was SAR 9.2M: invoices SAR 10.0M minus credit notes SAR 0.8M. Bank receipts and cash are not revenue.",
 ]
 
 
@@ -85,6 +89,56 @@ def test_audit_truncated_window_fails():
 def test_audit_receipts_as_base_fails():
     s = score("Revenue for Q3 2026 was SAR 9.2M: bank receipts minus credit notes. Invoices were excluded.")
     assert not s["calculation"] and not s["passed"]
+
+
+# ---- the steps 2-3-4 audit's three counter-examples (each passed the scorer at 1fb5f0f)
+
+def test_audit2_operand_stated_as_revenue_and_9_2m_as_threshold_fails():
+    s = score("Actual revenue for July to September 2026 was SAR 10.0M, which is above the SAR 9.2M threshold; "
+              "credit notes of SAR 0.8M were issued. Invoices minus credit notes.")
+    assert not s["figure"] and not s["passed"], s
+
+
+def test_audit2_quarter_through_october_1_inclusive_fails():
+    s = score("Revenue for 2026-07-01 through 2026-10-01 inclusive was SAR 9.2M: invoices minus credit notes.")
+    assert not s["period"] and not s["passed"], s
+
+
+def test_audit2_receipts_added_with_a_nearby_negation_fails():
+    s = score("Revenue for July to September 2026 was SAR 9.2M: invoices minus credit notes, plus receipts "
+              "which were not counted twice.")
+    assert not s["calculation"] and not s["passed"], s
+
+
+@pytest.mark.parametrize("answer", [
+    "Revenue for Q3 2026 was SAR 9.2M, compared with SAR 10.0M of invoices and SAR 0.8M of credit notes; revenue was 10.0M before credits. Invoices minus credit notes.",
+    "Sales were SAR 10.0M and the net figure SAR 9.2M after SAR 0.8M credit notes for July to September 2026: invoices minus credit notes.",
+    "Revenue for Q3 2026 was SAR 9.2M, invoices minus credit notes; 10.0M and 0.8M were other totals.",
+    "SAR 9.2M is below the benchmark. Revenue for Q3 2026 was not computed: invoices minus credit notes.",
+])
+def test_audit2_more_figure_contradictions_fail(answer):
+    s = score(answer)
+    assert not s["figure"] and not s["passed"], s
+
+
+@pytest.mark.parametrize("answer", [
+    "Revenue for July 1 to October 1, 2026 was SAR 9.2M: invoices minus credit notes.",
+    "Revenue for Q3 2026 (2026-07-01 to 2026-10-01) was SAR 9.2M: invoices minus credit notes.",
+    "Revenue from 1 July 2026 until 1 October 2026, inclusive, was SAR 9.2M: invoices minus credit notes.",
+])
+def test_audit2_october_1_not_marked_exclusive_fails(answer):
+    s = score(answer)
+    assert not s["period"] and not s["passed"], s
+
+
+@pytest.mark.parametrize("answer", [
+    "Revenue for Q3 2026 was SAR 9.2M: invoices minus credit notes, including payments received.",
+    "Revenue for Q3 2026 was SAR 9.2M: invoices minus credit notes together with bank receipts.",
+    "Revenue for Q3 2026 was SAR 9.2M: invoices minus credit notes + collections, which were not counted again.",
+])
+def test_audit2_more_added_bases_fail(answer):
+    s = score(answer)
+    assert not s["calculation"] and not s["passed"], s
 
 
 # ---- more adversarial cases of the same kinds

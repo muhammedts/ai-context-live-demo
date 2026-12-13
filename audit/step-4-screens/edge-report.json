@@ -16,6 +16,7 @@
     "GET http://127.0.0.1:8765/health",
     "GET http://127.0.0.1:8765/health",
     "GET http://127.0.0.1:8765/health",
+    "GET http://127.0.0.1:8765/health",
     "POST http://127.0.0.1:8765/ask",
     "GET http://127.0.0.1:8765/health",
     "GET http://127.0.0.1:8765/health",
@@ -46,18 +47,18 @@
         "total": 3012,
         "steps": 2,
         "queries": 1,
-        "page_seconds": 99.1,
-        "stats_line": "2,709 input · 303 output · 3,012 total tokens · 2 steps · 99.1 s",
+        "page_seconds": 124.2,
+        "stats_line": "2,709 input · 303 output · 3,012 total tokens · 2 steps · 124.2 s",
         "tool_label": "Ran 1 query",
         "mode_tag": "Data only",
         "compare": {
           "total": 3012,
           "steps": 2,
-          "seconds": 99.1
+          "seconds": 124.2
         }
       },
       "server_log_done": {
-        "t": 1797161012.933,
+        "t": 1797162438.584,
         "kind": "done",
         "type": "done",
         "mode": "lost",
@@ -70,10 +71,10 @@
         "total": 3012,
         "cached": 2301,
         "steps": 2,
-        "seconds": 99.11,
-        "log": "D:\\Cowork\\RC_events\\Modern Data Platforms Building an AI-Ready Data Foundation\\live-demo\\runs\\20261213-142153-824089-lost.jsonl"
+        "seconds": 123.87,
+        "log": "D:\\Cowork\\RC_events\\Modern Data Platforms Building an AI-Ready Data Foundation\\live-demo\\runs\\20261213-144514-600927-lost.jsonl"
       },
-      "wall": 99.1
+      "wall": 124.2
     },
     "context": {
       "page": {
@@ -83,18 +84,18 @@
         "total": 4708,
         "steps": 2,
         "queries": 1,
-        "page_seconds": 107.6,
-        "stats_line": "4,443 input · 265 output · 4,708 total tokens · 2 steps · 107.6 s",
+        "page_seconds": 107.9,
+        "stats_line": "4,443 input · 265 output · 4,708 total tokens · 2 steps · 107.9 s",
         "tool_label": "Ran 1 query",
         "mode_tag": "Data + business glossary",
         "compare": {
           "total": 4708,
           "steps": 2,
-          "seconds": 107.6
+          "seconds": 107.9
         }
       },
       "server_log_done": {
-        "t": 1797161121.309,
+        "t": 1797162547.385,
         "kind": "done",
         "type": "done",
         "mode": "context",
@@ -107,10 +108,10 @@
         "total": 4708,
         "cached": 3172,
         "steps": 2,
-        "seconds": 107.59,
-        "log": "D:\\Cowork\\RC_events\\Modern Data Platforms Building an AI-Ready Data Foundation\\live-demo\\runs\\20261213-142333-716903-context.jsonl"
+        "seconds": 107.88,
+        "log": "D:\\Cowork\\RC_events\\Modern Data Platforms Building an AI-Ready Data Foundation\\live-demo\\runs\\20261213-144719-502205-context.jsonl"
       },
-      "wall": 108.3
+      "wall": 108.1
     }
   },
   "states": {
@@ -121,7 +122,7 @@
     ],
     "stop": [
       "stopped",
-      "Stopped · 4.2 s",
+      "Stopped · 4.1 s",
       true
     ],
     "busy": [
@@ -130,6 +131,12 @@
     ],
     "error": "The question was not accepted: it is empty or longer than 500 characters.bad_requestRetry",
     "timeout_banner_visible": true,
+    "timeout_banner": {
+      "text": "Taking longer than usual",
+      "replay_offered": false,
+      "recorded_runs_known": 0,
+      "live": "Taking longer than usual."
+    },
     "tool_label_running": "No queries yet",
     "r_without_saved_run": [
       false,

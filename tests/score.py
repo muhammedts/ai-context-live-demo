@@ -4,15 +4,20 @@ An answer passes only when all three parts are right AND nothing in it contradic
 
 figure
     SAR 9.2M must be stated (9.2M, 9.2 m, 9.2 mn, 9.2 million, 9.20M, 9,200,000,
-    9200000, 9 200 000), and it must not be labelled as a forecast, budget, target,
-    plan or estimate. No other money figure may appear (any amount of 100,000 or
-    more), except the two operands of the right calculation, 10.0M and 0.8M
-    (10,000,000 and 800,000), and only when both are shown.
+    9200000, 9 200 000) as the result: in a sentence about revenue / sales / the net
+    figure, not labelled as a forecast, budget, target, plan or estimate, and not used
+    as a comparison ("above the 9.2M threshold"). No other money figure may appear (any
+    amount of 100,000 or more), except the two operands of the right calculation, 10.0M
+    and 0.8M (10,000,000 and 800,000), only when both are shown, each next to what it
+    is (10.0M next to invoices, 0.8M next to credit notes, or both in "10.0M - 0.8M"),
+    and never stated as the revenue itself ("revenue was 10.0M").
 period
     July to September 2026 must be stated: "July ... September 2026", Q3 2026 /
     2026 Q3 / third quarter of 2026, or 2026-07-01 to 2026-09-30. Every exact date
     in the answer must be a boundary of that quarter (1 July, 30 September, or
-    1 October 2026 as an exclusive end). Any other date, any month outside
+    1 October 2026 only as an explicitly exclusive end: "before 1 October",
+    "< 2026-10-01", "up to but not including", "1 October (exclusive)"; "through
+    2026-10-01 inclusive" fails). Any other date, any month outside
     July-September (October only as "October 1"), or any year other than 2026
     fails, so "July 21 to September 2" and "15 July to 14 October" fail.
 calculation
@@ -20,8 +25,9 @@ calculation
     a subtraction word, then credit notes), or credit notes "subtracted / deducted
     from invoices", or the numbers 10.0M - 0.8M / 10,000,000 - 800,000. It fails if
     the answer names receipts, payments, cash or collections as part of the
-    calculation (unless clearly excluded: "not receipts", "excluding cash"), says
-    invoices were excluded, or adds credit notes.
+    calculation (unless clearly excluded: "not receipts", "excluding cash", "receipts
+    are not revenue"; "plus receipts", "including payments" and "not counted twice"
+    are not exclusions), says invoices were excluded, or adds credit notes.
 
 The scorer reads only the final answer text. It is used for both tabs; only
 Tab 2 is required to pass. score() also returns "reasons": every rule that failed.
@@ -72,6 +78,28 @@ def amounts(t: str) -> list[tuple[float, int, int]]:
     return out
 
 
+COMPARISON = re.compile(r"\b(?:threshold|above|below|exceed\w*|compared|versus|vs|more than|less than|higher than|"
+                        r"lower than|benchmark|against)\b")
+RESULT_WORDS = re.compile(r"\b(?:revenue|sales|net|total)\b")
+OPERAND_TERM = {10_000_000: re.compile(r"\binvoic"), 800_000: re.compile(r"\bcredit[\s-]*notes?\b")}
+STATED_AS_REVENUE = re.compile(r"\b(?:revenue|sales)\b[^.;\n]{0,30}?\b(?:was|is|were|of|totall?ed|came to|amounted to|"
+                               r"equals?|stood at)\b\s*(?:sar\s*|about\s*|approximately\s*)?$|\b(?:revenue|sales)\s*[:=]\s*(?:sar\s*)?$")
+
+
+_BOUNDARY = re.compile(r"(?<!\d)\.(?!\d)|\.(?=\s)|\n|;")  # the same rule as sentences()
+
+
+def _sentence_at(t: str, pos: int) -> str:
+    start, end = 0, len(t)
+    for m in _BOUNDARY.finditer(t):
+        if m.end() <= pos:
+            start = m.end()
+        elif m.start() >= pos:
+            end = m.start()
+            break
+    return t[start:end]
+
+
 def check_figure(t: str) -> list[str]:
     reasons = []
     money = [a for a in amounts(t) if a[0] >= 100_000]
@@ -82,10 +110,27 @@ def check_figure(t: str) -> list[str]:
         if NOT_ACTUAL.search(t[max(0, s - 45):e + 30]):
             reasons.append("figure: 9.2M is labelled as a forecast/target/estimate, not as the revenue")
             break
+    first = min(money, key=lambda a: a[1]) if money else None
+    if hits and not any((RESULT_WORDS.search(_sentence_at(t, s)) or (v, s, e) == first)
+                        and not COMPARISON.search(t[max(0, s - 40):e + 25]) for v, s, e in hits):
+        reasons.append("figure: 9.2M is not stated as the revenue (no revenue/sales sentence, or used as a comparison)")
     found = {a[0] for a in money}
     others = found - {ANSWER_VALUE} - (OPERANDS if OPERANDS <= found else set())
     if others:
         reasons.append("figure: competing figure(s) " + ", ".join(f"{v:,}" for v in sorted(others)))
+    if OPERANDS <= found:
+        calc_spans = [m.span() for m in CALC_NUMBERS.finditer(t)]
+        for v, s, e in money:
+            if v not in OPERANDS:
+                continue
+            if STATED_AS_REVENUE.search(t[max(0, s - 60):s]):
+                reasons.append(f"figure: {v:,} is stated as the revenue; it is only an operand")
+                break
+            in_calc = any(a <= s and e <= b for a, b in calc_spans)
+            if not in_calc and not OPERAND_TERM[v].search(_sentence_at(t, s)):
+                reasons.append(f"figure: {v:,} is not shown as an operand (next to "
+                               f"{'invoices' if v == 10_000_000 else 'credit notes'})")
+                break
     return reasons
 
 
@@ -105,6 +150,10 @@ ISO = re.compile(r"\b(\d{4})-(\d{2})-(\d{2})\b")
 MONTH_WORD = re.compile(r"\b(january|february|march|april|june|october|november|december|jan|feb|apr|jun|oct|nov|dec)\b")
 YEAR = re.compile(r"(?<![\d,.-])(20\d\d)(?![\d,-])")
 ALLOWED_DAYS = {(7, 1), (9, 30), (10, 1)}
+OCT1 = re.compile(r"\boct(?:ober)?\.?\s+1(?:st)?\b(?!\d)|\b1(?:st)?\s+(?:of\s+)?oct(?:ober)?\b")
+EXCLUSIVE_BEFORE = re.compile(r"(?:\bbefore|\bprior to|<|\bup to but not including|\bnot including|\bexcluding)\s*,?\s*(?:the\s+)?$")
+EXCLUSIVE_AFTER = re.compile(r"^\s*,?\s*\(?\s*(?:exclusive|not included|excluded)\b")
+INCLUSIVE_AFTER = re.compile(r"^\s*,?\s*\(?\s*(?:inclusive|included)\b")
 
 
 def check_period(t: str) -> list[str]:
@@ -123,6 +172,14 @@ def check_period(t: str) -> list[str]:
     if bad:
         reasons.append("period: date(s) that are not a Q3 2026 boundary: "
                        + ", ".join(f"{mo:02d}-{d:02d}" for mo, d in bad))
+    for m in list(ISO.finditer(t)) + list(OCT1.finditer(t)):
+        if m.re is ISO and m.group(0) != "2026-10-01":
+            continue
+        before, after = t[max(0, m.start() - 30):m.start()], t[m.end():m.end() + 20]
+        if INCLUSIVE_AFTER.search(after) or not (EXCLUSIVE_BEFORE.search(before) or EXCLUSIVE_AFTER.search(after)):
+            reasons.append("period: 1 October is only right as an exclusive end (\"before 1 October\"); "
+                           "here it is included or not marked exclusive")
+            break
     oct_ok = {(10, 1)}
     for m in MONTH_WORD.finditer(t):
         mo = _MONTHS[m.group(1)[:3]]
@@ -148,7 +205,11 @@ CALC_NUMBERS = re.compile(
 )
 WRONG_BASE = re.compile(r"\b(?:bank\s+)?(?:receipts?|payments?|cash|collections?|collected)\b")
 EXCLUDED_BEFORE = re.compile(r"(?:\bnot|\bexclud\w*|\brather than|\binstead of|\bwithout|\bignor\w*|\bno)\b[^.]{0,25}$")
-EXCLUDED_AFTER = re.compile(r"^[^.;]{0,25}?\b(?:(?:are|is|were|was) (?:not|excluded|left out)|not revenue|not included)\b")
+EXCLUDED_AFTER = re.compile(r"^[^.;]{0,25}?\b(?:(?:are|is|were|was) (?:excluded|left out|not (?:included|counted|used|"
+                            r"revenue|part of (?:the )?(?:revenue|calculation)))|not revenue|not included)\b"
+                            r"(?!\s*(?:twice|again|double))")
+ADDED_BEFORE = re.compile(r"(?:\bplus|\badd\w*|\btogether with|\balong with|\bincluding|\bcombined with|\+)\s+"
+                          r"(?:the\s+|all\s+)?$")
 INVOICES_EXCLUDED =re.compile(r"\binvoic\w*\b[^.]{0,30}?\b(?:excluded|not included|ignored|left out|omitted)\b"
                                r"|\b(?:exclud\w*|ignor\w*|without)\b[^.]{0,15}?\binvoic")
 ADDS_CREDITS = re.compile(r"\b(?:plus|add\w*)\b[^.]{0,30}?\b" + CREDIT + r"\b")
@@ -160,8 +221,9 @@ def check_calculation(t: str) -> list[str]:
     if not ok:
         reasons.append("calculation: invoices minus credit notes is not stated")
     for m in WRONG_BASE.finditer(t):
-        if not (EXCLUDED_BEFORE.search(t[max(0, m.start() - 40):m.start()])
-                or EXCLUDED_AFTER.search(t[m.end():m.end() + 40])):
+        before = t[max(0, m.start() - 40):m.start()]
+        if ADDED_BEFORE.search(before) or not (EXCLUDED_BEFORE.search(before)
+                                                or EXCLUDED_AFTER.search(t[m.end():m.end() + 40])):
             reasons.append(f"calculation: uses {m.group(0)!r}, which is not revenue")
             break
     if INVOICES_EXCLUDED.search(t):

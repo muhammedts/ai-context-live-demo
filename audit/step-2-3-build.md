@@ -691,3 +691,51 @@ the spread properly.
 ```
 270 passed, 1 warning (Starlette testclient deprecation, as before)
 ```
+
+## Fixes (audit 2-3-4)
+
+Codex re-audited at 1fb5f0f ([audit/step-2-3-4-audit.md](step-2-3-4-audit.md), copied unchanged,
+SHA-256 `DA77754F45606CB504D15E8583A03145BB8368A7D463D3DA2070A2FB8E98DFE1`, the same as the source).
+Step 3 **PASS** (commit [8edfa03](https://github.com/muhammedts/ai-context-live-demo/commit/8edfa03)),
+step 2 FAIL, step 4 FAIL.
+
+| # | Finding | Decision | Why / what I changed |
+| --- | --- | --- | --- |
+| 1 | Step 2: the scorer approves contradictory answers (10.0M stated as actual revenue with 9.2M as a threshold; "2026-07-01 through 2026-10-01 inclusive"; "plus receipts which were not counted twice") | **ACCEPT** | All three are real false passes. `tests\score.py`: 9.2M must be stated as the result (a revenue / sales / net / total sentence, or the first figure of the answer) and not inside a comparison (threshold, above, below, compared, versus, benchmark...). 10.0M and 0.8M are allowed only as operands: in the same sentence as invoices / credit notes, or inside "10.0M - 0.8M", and never stated as the revenue ("revenue was 10.0M"). 1 October counts only as an explicitly exclusive end ("before", "prior to", "<", "up to but not including", "not including", "(exclusive)"); "inclusive" or no marker fails. Receipts, payments, cash and collections fail when they are added ("plus", "add", "including", "together with", "along with", "combined with", "+"), and "were not counted twice / again / double" is no longer read as an exclusion. |
+| 2 | Step 4: the timeout banner offers a recording that does not exist | ACCEPT | Fixed in step 4 notes (see there). |
+| 3 | Release check: the adapters-off run with both browsers is unverified | ACCEPT (needs Tarek at the laptop) | I must not switch adapters off myself. A checklist for that run is part of step 5 (`audit\step-5-build.md`, "Network-off check"). |
+| — | Unattributed outbound telemetry seen by Codex's reviewer | Checked again | The reviewer named "outbound Visual Studio telemetry". New `tests\net_check.ps1` runs a command, follows its whole process tree and attributes every non-loopback TCP connection by process. Full suite under it: **0** connections from the suite's 11 processes; the other connections in that time came from programs already open on the laptop (Edge WebView, Excel, ChatGPT, Chrome, Claude, Defender, OneDrive, Teams...). Codex can run the same script during its own run. CSV: `audit\net-check-suite.csv` (remote addresses kept only for the command's own processes). |
+
+New tests in `tests\test_score.py` (57 now, was 41): Codex's three counterexamples, and 13 more of the
+same kinds (operand stated as revenue, operands in an unrelated sentence, 9.2M only as a benchmark,
+1 October not marked exclusive in three wordings, receipts / payments / collections added in three
+wordings), plus three new correct wordings that must still pass (before 1 October, "< 2026-10-01",
+operands with "Bank receipts and cash are not revenue").
+
+```powershell
+.\.venv\Scripts\python.exe -B -m pytest -q -p no:cacheprovider tests\test_score.py
+```
+
+`57 passed in 0.30s`
+
+Re-score of the recorded answers with the new scorer:
+
+| Logs | Data + business glossary | Data only |
+| --- | --- | --- |
+| The 20-run table (`audit\step-2-runs.md`) | 10 of 10 pass | 0 of 10 pass |
+| Every run log on the laptop with a final answer | 29 of 33 pass | 0 of 29 pass |
+
+The 4 context logs that fail are tuning runs from before the shipped prompt (11:27, 13:28, 13:30,
+13:33: they picked Q4 2025 or a wrong period), the same ones as before.
+
+Timing margin (Codex): the slowest browser context run took 114.65 s (Chrome, right after a mode 1
+run), 5.35 s under the 120 s cutoff. Step 6 (rehearsal on the presentation laptop) decides whether
+that margin is enough.
+
+Full suite under the connection check:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tests\net_check.ps1 -Out audit\net-check-suite.csv
+```
+
+`287 passed, 1 warning in 106.09s`, then `Non-loopback TCP connections from the command's own process tree: 0`.
