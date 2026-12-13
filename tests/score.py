@@ -87,22 +87,33 @@ def amounts(t: str) -> list[tuple[float, int, int]]:
     return out
 
 
-CURRENCY_SMALL = re.compile(r"(?:\bsar|\briyals?|\u20c1|\ufdfc)\s*(\d{1,3}(?:,\d{3})+|\d{4,})(?!\d|,\d)"
-                            r"|(?<![\d.,])(\d{1,3}(?:,\d{3})+|\d{4,})\s*(?:sar|riyals?)\b")
+_NUMBER = r"(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)"
+# Any amount written as money, whatever its size, decimals or shape (SAR 999, SAR 12.50, SAR 2026).
+CURRENCY = re.compile(r"(?:\bsar|\bsr|\briyals?|\u20c1|\ufdfc)\s*" + _NUMBER + r"(?![\d,]*\d)"
+                      r"|(?<![\d.,])" + _NUMBER + r"\s*(?:sar|riyals?|\u20c1|\ufdfc)(?![a-z])")
+# A bare number stated as a money result ("a total of 999", "revenue was 12.5").
+MONEY_STATED = re.compile(r"\b(?:total|amount|sum|balance|figure|value|revenue|sales|cash|collections?|reduction|"
+                          r"collected|received|reduced\s+(?:\w+\s+)?by)\s+(?:of\s+|was\s+|is\s+|were\s+|came to\s+|"
+                          r"totall?ed\s+|:\s*|=\s*|by\s+)?" + r"(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d{2,}(?:\.\d+)?)"
+                          r"(?![\d,]*\d|\s*(?:%|percent|rows?|quer|steps?|days?|invoices|receipts|customers|records|"
+                          r"transactions|credit)|[-/]\d)")
 
 
-def money(t: str) -> list[tuple[int, int, int]]:
-    """Every money figure: amounts of 100,000 or more, plus smaller amounts marked as money (with
-    SAR/riyals next to them or a unit such as 50k). Used by every scorer, so an added
-    "plus SAR 50,000" counts as a competing figure everywhere."""
-    out = [a for a in amounts(t) if a[0] >= 100_000 or a[0] >= 1_000 and AMOUNT.match(t, a[1]).group(1)]
-    seen = {(s, e) for _, s, e in out}
-    for m in CURRENCY_SMALL.finditer(t):
-        g = m.group(1) or m.group(2)
-        v = int(g.replace(",", ""))
-        s = m.start(1) if m.group(1) else m.start(2)
-        if 1_000 <= v < 100_000 and not any(a <= s < b for a, b in seen) and not 2000 <= v <= 2100:
-            out.append((v, s, s + len(g)))
+def money(t: str) -> list[tuple[float, int, int]]:
+    """Every money figure: unmarked amounts of 100,000 or more, amounts with a unit (50k, 0.8M), and
+    every amount marked as money (SAR/riyals next to it) or stated as a money result, at any size.
+    Used by every scorer, so "plus SAR 50,000", "SAR 999" or "SAR 12.50" is a competing figure."""
+    out = [a for a in amounts(t) if a[0] >= 100_000 or AMOUNT.match(t, a[1]).group(1)]
+    spans = [(s, e) for _, s, e in out]
+    for rx in (CURRENCY, MONEY_STATED):
+        for m in rx.finditer(t):
+            gi = next(i for i in range(1, (m.lastindex or 0) + 1) if m.group(i))
+            s, e = m.start(gi), m.end(gi)
+            if any(a <= s < b or s <= a < e for a, b in spans):
+                continue           # the same figure, already read with its unit (SAR 9.2 million)
+            v = float(m.group(gi).replace(",", ""))
+            out.append((int(v) if v == int(v) else round(v, 2), s, e))
+            spans.append((s, e))
     return sorted(out, key=lambda a: a[1])
 
 
@@ -111,6 +122,27 @@ DEMOTED = re.compile(r"\b(?:only|just|merely|simply)\s+(?:a|an|for|as a|the)?\s*
                      r"illustration|example|benchmark)\b|\bfor (?:comparison|reference)\b|\bnot the (?:actual|real|true)\b"
                      r"|\bnot (?:the|our) (?:answer|result|figure)\b")
 ACTUAL_CLAIM = re.compile(r"\b(?:actual|real|true|correct)\b")
+
+
+def role_of(t: str, s: int, e: int, roles: dict) -> object | None:
+    """Which role a figure at s:e is given: the role word right after it ("SAR 10.0M of invoices",
+    "SAR 0.8M (credit notes)"), else the nearest role word before it in its sentence ("invoices
+    totaled SAR 10.0M"). `roles` maps a key to the regex of its words. None when no role word."""
+    sent_start = 0
+    for m in _BOUNDARY.finditer(t):
+        if m.end() <= s:
+            sent_start = m.end()
+    after = t[e:e + 40]
+    for key, rx in roles.items():
+        m = re.match(r"\s*(?:sar\s*)?(?:\(\s*|of\s+(?:the\s+)?|in\s+|from\s+|worth of\s+)", after)
+        if m and rx.match(after, m.end()):
+            return key
+    best, where = None, -1
+    for key, rx in roles.items():
+        for m in rx.finditer(t, sent_start, s):
+            if m.start() > where:
+                best, where = key, m.start()
+    return best
 
 
 def demoted(t: str, s: int, e: int) -> bool:
@@ -168,7 +200,7 @@ def check_figure(t: str) -> list[str]:
                 reasons.append(f"figure: {v:,} is stated as the revenue; it is only an operand")
                 break
             in_calc = any(a <= s and e <= b for a, b in calc_spans)
-            if not in_calc and not OPERAND_TERM[v].search(_sentence_at(t, s)):
+            if not in_calc and role_of(t, s, e, OPERAND_TERM) != v:
                 reasons.append(f"figure: {v:,} is not shown as an operand (next to "
                                f"{'invoices' if v == 10_000_000 else 'credit notes'})")
                 break
@@ -373,49 +405,16 @@ def basis_conflicts(t: str, allowed: set[str], label: str) -> list[str]:
 
 
 # ------------------------------------------------------------------ SQL evidence (shared)
-# When the scorer gets the model's queries (sql and result, from the run log), the query that
-# produced the figure must use the metric's table and date column for exactly Q3 2026.
-
-_NUM = re.compile(r"-?\d+(?:\.\d+)?")
-_DATE_LIT = re.compile(r"'(\d{4}-\d{2}-\d{2})'")
+# When the scorer gets the model's queries (sql, result, ok from the run log), tests\sql_evidence.py
+# runs them again on the workbook and on a probe copy of the tables: a result cell (not a heading)
+# must equal the metric on both. See that file for why text matching on SQL is not enough.
 
 
-def _producing(queries: list[dict], value: int, tol: int = 50_000) -> list[dict]:
-    out = []
-    for q in queries or []:
-        if not q.get("ok", True):
-            continue
-        nums = [float(n) for n in _NUM.findall(str(q.get("result") or ""))]
-        if any(abs(n - value) <= tol for n in nums):
-            out.append(q)
-    return out
-
-
-def sql_check(queries: list[dict], value: int, table: str, date_col: str, forbidden: tuple[str, ...], label: str) -> list[str]:
-    """Reasons the query that produced `value` does not compute the metric. [] when it does."""
-    prod = _producing(queries, value)
-    if not prod:
-        return [f"calculation: no query result gives {label}"]
-    reasons = []
-    for q in prod:
-        sql = re.sub(r"\s+", " ", str(q.get("sql") or "")).upper()
-        why = []
-        if not re.search(r"\bSUM\s*\(", sql):
-            why.append("does not sum")
-        if not re.search(r"\b" + table + r"\b", sql):
-            why.append(f"does not read {table}")
-        if not re.search(r"\b" + date_col + r"\b", sql):
-            why.append(f"does not filter on {date_col}")
-        hit = [f for f in forbidden if re.search(r"\b" + f + r"\b", sql)]
-        if hit:
-            why.append("also uses " + ", ".join(hit))
-        dates = set(_DATE_LIT.findall(sql))
-        if not ("2026-07-01" in dates and dates & {"2026-09-30", "2026-10-01"} and dates <= {"2026-07-01", "2026-09-30", "2026-10-01"}):
-            why.append("its dates are not exactly Q3 2026 (" + ", ".join(sorted(dates)) + ")")
-        if not why:
-            return []
-        reasons.append(f"calculation: the query that gave {label} " + "; ".join(why))
-    return reasons[:1]
+def sql_check(queries: list[dict], metric: str) -> list[str]:
+    """[] when one of the queries computes the metric; else the reason, as a calculation failure."""
+    import sql_evidence
+    ok, why = sql_evidence.check(queries, metric)
+    return [] if ok else [f"calculation: {why}"]
 
 
 def check_result(t: str, value: int, label: str, result_words: re.Pattern, roles: dict[int, re.Pattern],
@@ -442,9 +441,8 @@ def check_result(t: str, value: int, label: str, result_words: re.Pattern, roles
     for v, s, e in found:
         if v == value or v not in roles:
             continue
-        sent = _sentence_at(t, s)
         before = t[max(0, s - 60):s]
-        if not roles[v].search(sent):
+        if role_of(t, s, e, roles) != v:
             f.append(f"figure: {v:,} is not shown in its role")
             break
         if ACTUAL_CLAIM.search(before[-30:]) or re.search(claim.pattern + r"[^.;\n]{0,25}?\b(?:was|is|of|by|:|totall?ed|"
@@ -504,19 +502,13 @@ def score(answer: str, queries: list[dict] | None = None) -> dict:
     f, p, c = check_figure(t), check_period(t), check_calculation(t)
     c += basis_conflicts(t, REVENUE_DATES, "revenue counted")
     if queries is not None:
-        whole = sql_check(queries, ANSWER_VALUE, "INV_HDR", "DOC_DT", ("RCPT", "VAL_DT"), "9.2M")
-        if whole:   # or two queries: invoices 10.0M and credit notes 0.8M, each by its own document date
-            parts = (sql_check(queries, 10_000_000, "INV_HDR", "DOC_DT", ("RCPT", "VAL_DT", "CN_HDR"), "10.0M")
-                     + sql_check(queries, 800_000, "CN_HDR", "DOC_DT", ("RCPT", "VAL_DT", "INV_HDR"), "0.8M"))
-            if parts:
-                c += whole if "no query result" not in whole[0] else parts
-            elif not re.search(r"\bCN_HDR\b", " ".join(str(q.get("sql", "")).upper() for q in _producing(queries, ANSWER_VALUE))) \
-                    and _producing(queries, ANSWER_VALUE):
-                c += whole
-        else:
-            sqls = [str(q.get("sql", "")).upper() for q in _producing(queries, ANSWER_VALUE)]
-            if not any("CN_HDR" in s for s in sqls):
-                c.append("calculation: the query that gave 9.2M does not read CN_HDR (credit notes)")
+        # one query giving revenue, or two giving invoices and credit notes, each by its own date
+        whole = sql_check(queries, "revenue")
+        sql = whole and (sql_check(queries, "invoices") + sql_check(queries, "credit_notes"))
+        if sql:
+            c += whole
+        else:   # the model's own SQL shows the calculation: the text need not repeat it
+            c = [r for r in c if r != "calculation: invoices minus credit notes is not stated"]
     return {"figure": not f, "period": not p, "calculation": not c, "passed": not (f or p or c),
             "reasons": f + p + c}
 
@@ -551,7 +543,7 @@ def score_cash(answer: str, queries: list[dict] | None = None) -> dict:
                                                 or EXCLUDED_AFTER.search(t[m.end():m.end() + 40])):
             c.append(f"calculation: uses {m.group(0)!r}, which is not cash collected")
             break
-    sql = sql_check(queries, CASH_VALUE, "RCPT", "VAL_DT", ("INV_HDR", "CN_HDR"), "7.6M") if queries is not None else None
+    sql = sql_check(queries, "cash") if queries is not None else None
     if sql:
         c += sql
     elif sql is None and not any(CASH_TEXT_CALC.search(x) for x in sentences(t)):
@@ -608,7 +600,7 @@ CREDIT_RESULT = re.compile(r"\b(?:reduc\w*|lower\w*|decreas\w*|took|cut|credit[\
 CREDIT_CLAIM = re.compile(r"\b(?:reduc\w*|decreas\w*|lowered|took|cut|impact)\b")
 CREDIT_ROLES = {10_000_000: re.compile(r"\b(?:invoic\w*|gross)\b"), 9_200_000: re.compile(r"\b(?:revenue|net)\b")}
 CREDIT_DATES = {"document", "doc", "credit note", "cn", "issue", "issued"}
-CREDIT_TEXT_CALC = re.compile(r"\b(?:sum|total|add\w* up)\b.{0,60}?\b" + CREDIT + r"\b"
+CREDIT_TEXT_CALC = re.compile(r"\b(?:sum|summ\w+|total|totall?ing|add\w* up|adding up)\b.{0,60}?\b" + CREDIT + r"\b"
                               r"|\b" + CREDIT + r"\b.{0,60}?\b(?:summed|totall?ed|added up|in total)\b"
                               r"|\b(?:invoic\w*|gross)\b.{0,80}?\b(?:revenue|net)\b")
 
@@ -636,7 +628,7 @@ def score_credit(answer: str, queries: list[dict] | None = None) -> dict:
             break
     if ADDS_CREDITS.search(t):
         c.append("calculation: says credit notes add to revenue")
-    sql = sql_check(queries, CREDIT_VALUE, "CN_HDR", "DOC_DT", ("INV_HDR", "RCPT", "VAL_DT"), "0.8M") if queries is not None else None
+    sql = sql_check(queries, "credit_notes") if queries is not None else None
     if sql:
         c += sql
     elif sql is None and not any(CREDIT_TEXT_CALC.search(x) for x in sentences(t)):

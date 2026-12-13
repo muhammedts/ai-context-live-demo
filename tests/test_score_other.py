@@ -91,7 +91,7 @@ def test_every_preset_question_has_a_scorer():
 # ---------------------------------------------------------------- step 2/5 audit (13 Dec 2026): Codex's cases and siblings
 # The model's own queries, as the run log has them, prove the calculation when the text does not.
 CASH_SQL = [{"sql": "SELECT SUM(AMT_LC) FROM RCPT WHERE VAL_DT >= DATE '2026-07-01' AND VAL_DT <= DATE '2026-09-30'",
-             "result": "SUM(AMT_LC)\n7612345", "ok": True}]
+             "result": "SUM(AMT_LC)\n7600000", "ok": True}]
 CREDIT_SQL = [{"sql": "SELECT SUM(AMT_LC) AS T FROM CN_HDR WHERE DOC_DT >= DATE '2026-07-01' AND DOC_DT <= DATE '2026-09-30'",
                "result": "T\n800000", "ok": True}]
 REVENUE_SQL = [{"sql": "SELECT (SELECT SUM(AMT_LC) FROM INV_HDR WHERE DOC_DT BETWEEN DATE '2026-07-01' AND DATE "
@@ -123,11 +123,11 @@ def test_cash_short_answer_passes_with_the_models_receipts_query():
 
 @pytest.mark.parametrize("queries", [
     [{"sql": "SELECT SUM(AMT_LC) FROM INV_HDR WHERE DOC_DT >= DATE '2026-07-01' AND DOC_DT <= DATE '2026-09-30'",
-      "result": "7612345", "ok": True}],                                                   # wrong table
+      "result": "S\n7600000", "ok": True}],                                                   # wrong table
     [{"sql": "SELECT SUM(AMT_LC) FROM RCPT r JOIN INV_HDR i ON r.INV_NO = i.INV_NO WHERE i.DOC_DT >= DATE '2026-07-01' "
-             "AND i.DOC_DT <= DATE '2026-09-30'", "result": "7612345", "ok": True}],         # by invoice date
+             "AND i.DOC_DT <= DATE '2026-09-30'", "result": "S\n7600000", "ok": True}],         # by invoice date
     [{"sql": "SELECT SUM(AMT_LC) FROM RCPT WHERE VAL_DT >= DATE '2026-07-15' AND VAL_DT <= DATE '2026-10-14'",
-      "result": "7612345", "ok": True}],                                                   # wrong dates
+      "result": "S\n7600000", "ok": True}],                                                   # wrong dates
     [{"sql": "SELECT COUNT(*) FROM RCPT", "result": "312", "ok": True}],                   # no query gives 7.6M
 ])
 def test_cash_wrong_query_fails(queries):
@@ -162,7 +162,7 @@ def test_credit_short_answer_passes_with_the_models_credit_note_query():
 def test_credit_query_joined_to_invoice_dates_fails():
     a = "Credit notes reduced revenue by 800,000 SAR in the last quarter (July 1, 2026 to September 30, 2026)."
     q = [{"sql": "SELECT SUM(c.AMT_LC) FROM CN_HDR c JOIN INV_HDR i ON c.INV_NO = i.INV_NO WHERE i.DOC_DT >= "
-                 "DATE '2026-07-01' AND i.DOC_DT <= DATE '2026-09-30'", "result": "800000", "ok": True}]
+                 "DATE '2026-07-01' AND i.DOC_DT <= DATE '2026-09-30'", "result": "S\n800000", "ok": True}]
     assert not score_credit(a, q)["passed"]
 
 
@@ -193,7 +193,7 @@ def test_revenue_with_the_models_query():
                     "result": "9200000", "ok": True}]
     assert not score(OK_REVENUE, by_receipts)["passed"]
     two = [{"sql": "SELECT SUM(AMT_LC) FROM INV_HDR WHERE DOC_DT BETWEEN DATE '2026-07-01' AND DATE '2026-09-30'",
-            "result": "10000000", "ok": True},
+            "result": "S\n10000000", "ok": True},
            {"sql": "SELECT SUM(AMT_LC) FROM CN_HDR WHERE DOC_DT BETWEEN DATE '2026-07-01' AND DATE '2026-09-30'",
-            "result": "800000", "ok": True}]
+            "result": "S\n800000", "ok": True}]
     assert score(OK_REVENUE, two)["passed"], score(OK_REVENUE, two)["reasons"]
