@@ -104,7 +104,7 @@ if ($Stop) {
     foreach ($k in 'app', 'ollama') {
         $e = $st.$k
         if ($e -and $e.started_by_run_demo -and (Test-SameProcess $e.pid $e.created)) {
-            Stop-Process -Id $e.pid -Force
+            & taskkill.exe /PID $e.pid /T /F | Out-Null   # with its children (the interpreter and SQL worker)
             Write-Step "Stopped the demo's $k (pid $($e.pid))."
         } elseif ($e) {
             Write-Step "The demo's $k (pid $($e.pid)) is not running or was not started by run_demo; left alone."
@@ -210,7 +210,10 @@ if ($appListener) {
     $wb = Get-Url "$AppUrl/workbook"
     if ($wb -and $wb.code -eq 200 -and $wb.body -match '"sheets"') {
         Write-Step "App: already running on $AppUrl (pid $($appListener.OwningProcess)); reusing it."
-        if ($state -and $state.app -and ($state.app.pid -eq $appListener.OwningProcess)) { $newState.app = $state.app }
+        # the venv's python.exe starts the real interpreter as a child, which owns the port
+        $appProc = Get-Proc $appListener.OwningProcess
+        $ours = $state -and $state.app -and $state.app.started_by_run_demo -and (($state.app.pid -eq $appListener.OwningProcess) -or ($appProc -and $state.app.pid -eq $appProc.ParentProcessId))
+        if ($ours) { $newState.app = $state.app }
         else { $newState.app = [ordered]@{ pid = $appListener.OwningProcess; started_by_run_demo = $false } }
     } else {
         $proc = Get-Proc $appListener.OwningProcess
