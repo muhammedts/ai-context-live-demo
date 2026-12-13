@@ -485,12 +485,26 @@ def save_recorded(demo: Demo, question: str, mode: str, timed: list[tuple[float,
         timed_events=timed, run_log=done.get("log"))
 
 
+def preset_questions() -> list[str]:
+    """The page's preset questions, read from web\app.js (one list for the page, the server and run_demo)."""
+    import re as _re
+    js = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
+    block = _re.search(r"questions:\s*\[(.*?)\]", js, _re.S)
+    return _re.findall(r"'([^']+)'", block.group(1)) if block else []
+
+
 @app.get("/recorded")
 def recorded_index():
+    """Every recording, and the replay coverage: one current, seal-verified recording per preset
+    question per mode is needed for the fallback to be ready (run_demo and the header use it)."""
     demo = STATE.demo
     prompts = {m: demo.prompt_sha256(m) for m in ("lost", "context")}
-    return {"runs": replay.ReplayStore(STATE.replay_dir).index(
-        model=demo.cfg["model"], cfg=demo.cfg, workbook_sha256=demo.workbook_sha256, prompts=prompts)}
+    runs = replay.ReplayStore(STATE.replay_dir).index(
+        model=demo.cfg["model"], cfg=demo.cfg, workbook_sha256=demo.workbook_sha256, prompts=prompts)
+    have = {(r["question"], r["mode"]) for r in runs if r.get("ok") and r.get("current")}
+    need = [(q, m) for q in preset_questions() for m in ("lost", "context")]
+    missing = [{"question": q, "mode": m} for q, m in need if (q, m) not in have]
+    return {"runs": runs, "coverage": {"expected": len(need), "ready": len(need) - len(missing), "missing": missing}}
 
 
 @app.get("/recorded/{name}")
@@ -576,6 +590,7 @@ def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description="Run the demo app on 127.0.0.1.")
     ap.add_argument("--port", type=int, help="app port (default: config.yaml port)")
     ap.add_argument("--ollama-host", help="loopback Ollama address (default: config.yaml ollama_host)")
+    ap.add_argument("--replay-dir", help="folder of the recorded runs (default: replay\\; tests use another)")
     ap.add_argument("--replay-only", metavar="REASON", help="live answers off (recorded runs only), with the reason shown")
     a = ap.parse_args([] if argv is None else argv)
     if a.ollama_host:
@@ -584,6 +599,8 @@ def main(argv: list[str] | None = None) -> None:
         STATE.cfg_overrides["port"] = a.port
     if a.replay_only:
         STATE.replay_only = a.replay_only
+    if a.replay_dir:
+        STATE.replay_dir = Path(a.replay_dir)
     cfg = {**load_config(), **STATE.cfg_overrides}
     uvicorn.run(app, host=HOST, port=int(cfg["port"]), log_level="info")
 

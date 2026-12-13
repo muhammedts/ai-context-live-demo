@@ -102,3 +102,28 @@ cloud-off line): "LIVE ANSWERS OFF", the started Ollama stopped, app replay-only
 `tests\replay_check.py --browser edge` on the new launcher: exit 0 (banner offers R, R cancels the
 live run on the server, labels, Compare, replay with Ollama stopped, no overflow, 0 non-local requests).
 New test: `test_replay_only_mode_refuses_live_questions_and_never_calls_ollama`.
+
+## Fixes (step 2-5 re-audit, at dc3df8b)
+
+Codex's report, copied unchanged on main and merged here: [audit/step-2-5-reaudit.md](step-2-5-reaudit.md)
+(SHA-256 c980625103ac974c270121c197217a280731fc6fb897289433f821948f73f20d).
+
+| # | Finding | Decision | Fix |
+|---|---|---|---|
+| 5 | The launcher printed PAGE READY with zero recordings | ACCEPT | `/recorded` now returns `coverage` {expected, ready, missing}: one current, seal-verified recording per preset question (read from `web\app.js`, the page's own list) per mode, so 6. `run_demo.ps1` prints **PAGE READY** only when the page is served AND coverage is 6 of 6; otherwise **PAGE UP, REPLAY NOT READY: N of 6 recordings (missing: ...)**, and the same in the final "Done" line. An unreadable index counts as not ready. The page header shows a red "Replay not ready: N of 6 recordings" pill (or "the recordings could not be read") until all six are there. |
+| 6 | `-TestCloudUnproven` only covered a newly started Ollama; a second run reused a proven one in live mode | ACCEPT | The switch now also ignores the cloud-off line of a running demo Ollama, so the reuse path stops it and falls back to replay-only like a clean start. |
+
+New test-only parameter `-ReplayDir` (app: `--replay-dir`) points at another recordings folder, so
+the not-ready state can be shown without touching `replay\`. The app is restarted when it differs.
+
+Checks (demo ports 11435/8766, tray Ollama left alone):
+
+| Run | Command | Result |
+|---|---|---|
+| A | `run_demo.ps1 -AppPort 8766 -NoBrowser -NoWarm` | `PAGE READY in 13.1 s ... Replay ready: 6 of 6 recordings.` |
+| B | same, `-ReplayDir <empty folder>` | `PAGE UP, REPLAY NOT READY in 14.1 s ... Replay: 0 of 6 recordings (missing: lost: What was our revenue last quarter?; ...)`; `/recorded` coverage.ready = 0; header screenshot: [replay-not-ready-0-of-6.png](step-5-screens/replay-state/replay-not-ready-0-of-6.png) |
+| C | `-NoBrowser -NoWarm -TestCloudUnproven` with a proven demo Ollama already running (reuse path) | `(test: -TestCloudUnproven ignores the cloud-off line of the running Ollama too)`, the earlier Ollama stopped, `LIVE ANSWERS OFF`, app replay-only; `/health` 503, `/ask` gives `replay_only`; nothing left listening on 11435 |
+| C0 | clean start with `-TestCloudUnproven` | as before (step 2-5 fixes): replay-only |
+| E | `-Stop`, then the real one-click flow: `run_demo.ps1 -AppPort 8766` (default browser, warm-up) | `PAGE READY in 13.9 s ... 6 of 6`; `LIVE ANSWERS READY in 101.9 s`. App log: the launcher's `GET /recorded`, then the browser's `GET /` and `GET /recorded`, then `/health` 503 while the model loads, then 200. |
+
+Tests: `test_recorded_index_reports_replay_coverage_per_preset_and_mode`, `test_preset_questions_are_the_pages`.

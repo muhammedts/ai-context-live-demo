@@ -148,3 +148,21 @@ def test_replay_only_mode_refuses_live_questions_and_never_calls_ollama(client, 
     h = client.get("/health")
     assert h.status_code == 503 and h.json()["replay_only"] is True and "Replay only" in h.json()["message"]
     assert client.get("/recorded").status_code == 200
+
+
+def test_recorded_index_reports_replay_coverage_per_preset_and_mode(client):
+    """PAGE READY in run_demo and the header need one current recording per preset per mode."""
+    body = client.get("/recorded").json()
+    presets = server.preset_questions()
+    assert presets and len(presets) == 3
+    cov = body["coverage"]
+    assert cov == {"expected": 6, "ready": 0,
+                   "missing": [{"question": q, "mode": m} for q in presets for m in ("lost", "context")]}
+
+
+def test_preset_questions_are_the_pages():
+    import re
+    js = (Path(server.ROOT) / "web" / "app.js").read_text(encoding="utf-8")
+    for q in server.preset_questions():
+        assert f"'{q}'" in js
+    assert re.search(r"replayNote", js) and "Replay not ready" in js

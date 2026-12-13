@@ -757,7 +757,21 @@
   function loadRecorded() {
     return fetch('/recorded').then(function (r) { return r.json(); }).then(function (body) {
       DEMO.recorded = (body.runs || []).filter(function (x) { return x.ok && x.current; });
-    }).catch(function () { DEMO.recorded = []; });
+      setReplayNote(null);
+    }).catch(function () { DEMO.recorded = []; setReplayNote('the recordings could not be read'); });
+  }
+  // The fallback needs one current recording per preset question per mode (6). Short of that, the
+  // header says so, so the presenter knows R may play nothing.
+  function setReplayNote(failed) {
+    var need = DEMO.questions.length * DEMO.modes.length, have = 0;
+    DEMO.questions.forEach(function (q) {
+      DEMO.modes.forEach(function (m) {
+        if ((DEMO.recorded || []).some(function (r) { return r.question === q && r.mode === m.id; })) have++;
+      });
+    });
+    var text = failed ? 'Replay not ready: ' + failed : (have < need ? 'Replay not ready: ' + have + ' of ' + need + ' recordings' : '');
+    ui.replayNote.textContent = text;
+    ui.replayNote.hidden = !text;
   }
 
   function autoGrow() {
@@ -815,7 +829,7 @@
    * Start
    * ==================================================================== */
   function init() {
-    ['top', 'recordedBadge', 'modeSwitch', 'status', 'statusText', 'compareBtn', 'dataBtn', 'themeBtn', 'scroll', 'thread',
+    ['top', 'recordedBadge', 'replayNote', 'modeSwitch', 'status', 'statusText', 'compareBtn', 'dataBtn', 'themeBtn', 'scroll', 'thread',
       'empty', 'chips', 'toast', 'toastText', 'composer', 'composerBox', 'question', 'sendBtn', 'stopBtn', 'modelName',
       'sampleNote', 'compare', 'compareClose', 'cards', 'dataOverlay', 'dataDialog', 'dataFile', 'dataClose', 'sheetTabs',
       'sheetPanel', 'sheetFoot', 'live', 'playRecordedBtn'].forEach(function (id) { ui[id] = $(id); });

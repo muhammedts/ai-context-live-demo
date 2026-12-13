@@ -28,7 +28,8 @@ param(
     [switch]$NoWarm,
     [switch]$NoBrowser,
     [switch]$Stop,
-    [switch]$TestCloudUnproven      # test only: act as if the Ollama log had no cloud-off line (checks replay-only)
+    [switch]$TestCloudUnproven,     # test only: act as if no Ollama log had the cloud-off line (new or reused): checks replay-only
+    [string]$ReplayDir = ''         # test only: another folder of recordings (default replay\)
 )
 
 $ErrorActionPreference = 'Stop'
@@ -169,6 +170,7 @@ if ($prev -and $prev.started_by_run_demo -and (Test-SameProcess $prev.pid $prev.
     $l = Get-Listener ([int]$prev.port)
     $owns = $l -and (($l.OwningProcess -eq $prev.pid) -or ($l.OwningProcess -eq 0 -and (Get-ListenLine $prev.log ([int]$prev.port))))
     $line = Get-CloudLine $prev.log
+    if ($TestCloudUnproven) { $line = $null; Write-Step '  (test: -TestCloudUnproven ignores the cloud-off line of the running Ollama too)' }
     if ($owns -and $line -eq 'Ollama cloud disabled: true') {
         $serving = [int]$prev.port
         $cloud = "'$line' in $($prev.log) (pid $($prev.pid))"
@@ -274,14 +276,14 @@ if ($replayOnly) {
 }
 
 # ================================================================ 2. the app
-$want = [ordered]@{ ollama = $OllamaUrl; replay_only = $replayOnly }
+$want = [ordered]@{ ollama = $OllamaUrl; replay_only = $replayOnly; replay_dir = $ReplayDir }
 $appListener = Get-Listener $AppPort
 if ($appListener) {
     $prevApp = if ($state) { $state.app } else { $null }
     $appProc = Get-Proc $appListener.OwningProcess
     $ours = $prevApp -and $prevApp.started_by_run_demo -and (Test-SameProcess $prevApp.pid $prevApp.created) -and
             (($appListener.OwningProcess -eq 0) -or ($prevApp.pid -eq $appListener.OwningProcess) -or ($appProc -and $prevApp.pid -eq $appProc.ParentProcessId))
-    if ($ours -and $prevApp.ollama -eq $want.ollama -and "$($prevApp.replay_only)" -eq $want.replay_only) {
+    if ($ours -and $prevApp.ollama -eq $want.ollama -and "$($prevApp.replay_only)" -eq $want.replay_only -and "$($prevApp.replay_dir)" -eq $want.replay_dir) {
         Write-Step "App: reusing the demo's app on $AppUrl (pid $($prevApp.pid))."
         $newState.app = $prevApp
     } elseif ($ours) {
@@ -299,6 +301,7 @@ if (-not $newState.app) {
     $appOut = Join-Path $Runs "app-$Stamp.out.log"
     $appArgs = @('-B', '-m', 'app.server', '--port', "$AppPort", '--ollama-host', $OllamaUrl)
     if ($replayOnly) { $appArgs += @('--replay-only', "`"$replayOnly`"") }
+    if ($ReplayDir) { $appArgs += @('--replay-dir', "`"$ReplayDir`"") }
     $p = Start-Process -FilePath $Python -WorkingDirectory $Root -WindowStyle Minimized -PassThru `
         -ArgumentList $appArgs -RedirectStandardError $appLog -RedirectStandardOutput $appOut
     $ok = $false
@@ -311,17 +314,34 @@ if (-not $newState.app) {
     if (-not $ok) { Stop-WithError "The app did not start. See $appLog" }
     Write-Step "App: started on $AppUrl (pid $($p.Id)), log $appLog"
     $newState.app = [ordered]@{ pid = $p.Id; created = $p.StartTime.ToString('o'); port = $AppPort; log = $appLog;
-                                ollama = $want.ollama; replay_only = $want.replay_only; started_by_run_demo = $true }
+                                ollama = $want.ollama; replay_only = $want.replay_only; replay_dir = $want.replay_dir; started_by_run_demo = $true }
 }
 $newState | ConvertTo-Json | Set-Content -Path $StateFile -Encoding UTF8
 
 # ================================================================ 3. the page, at once
-$rec = Get-Url "$AppUrl/recorded"
-$current = 0
-if ($rec -and $rec.code -eq 200) { $current = ([regex]::Matches($rec.body, '"current":\s*true')).Count }
+# PAGE READY needs the page served AND replay ready: one current, seal-verified recording per preset
+# question per mode (the server checks seals, model, config, workbook and prompt). Otherwise the
+# page is up but the fallback is not, and that is said plainly (also in the page header).
 if (-not $NoBrowser) { Start-Process "$AppUrl/" }
+$rec = Get-Url "$AppUrl/recorded"
+$replayReady = $false
+$replayState = 'the recording index could not be read'
+if ($rec -and $rec.code -eq 200) {
+    try {
+        $cov = ($rec.body | ConvertFrom-Json).coverage
+        $replayState = "$($cov.ready) of $($cov.expected) recordings"
+        $replayReady = ($cov.expected -gt 0) -and ($cov.ready -eq $cov.expected)
+        if (-not $replayReady -and $cov.missing) {
+            $replayState += ' (missing: ' + (($cov.missing | ForEach-Object { "$($_.mode): $($_.question)" }) -join '; ') + ')'
+        }
+    } catch { $replayState = 'the recording index could not be read' }
+}
 $pageReady = [math]::Round(((Get-Date) - $T0).TotalSeconds, 1)
-Write-Step "PAGE READY in $pageReady s: $AppUrl/ (F11 for full screen). Recorded runs ready for R: $current"
+if ($replayReady) {
+    Write-Step "PAGE READY in $pageReady s: $AppUrl/ (F11 for full screen). Replay ready: $replayState."
+} else {
+    Write-Step "PAGE UP, REPLAY NOT READY in $pageReady s: $AppUrl/. Replay: $replayState. R may play nothing; record the missing runs (ask each preset once in each mode)."
+}
 
 # ================================================================ 4. warm-up: live answers
 $liveReady = $null
@@ -339,5 +359,5 @@ if ($replayOnly) {
     }
 }
 Write-Step ("Cloud features: " + $(if ($cloud) { "PROVEN: $cloud" } else { 'NOT proven, so live answers are off' }))
-Write-Step "Done. Page ready $pageReady s; live answers ready $(if ($liveReady) { "$liveReady s" } else { 'no' }). Summary: $Summary"
+Write-Step "Done. $(if ($replayReady) { "Page ready $pageReady s" } else { "Page up $pageReady s, REPLAY NOT READY ($replayState)" }); live answers ready $(if ($liveReady) { "$liveReady s" } else { 'no' }). Summary: $Summary"
 exit 0
