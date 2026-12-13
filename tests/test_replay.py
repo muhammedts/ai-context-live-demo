@@ -160,9 +160,29 @@ def test_recorded_index_reports_replay_coverage_per_preset_and_mode(client):
                    "missing": [{"question": q, "mode": m} for q in presets for m in ("lost", "context")]}
 
 
-def test_preset_questions_are_the_pages():
-    import re
+def test_rehearsal_questions_come_from_config_and_the_header_shows_replay_state():
+    import yaml
+    cfg = yaml.safe_load((Path(server.ROOT) / "config.yaml").read_text(encoding="utf-8"))
+    assert server.preset_questions() == cfg["questions"]
     js = (Path(server.ROOT) / "web" / "app.js").read_text(encoding="utf-8")
-    for q in server.preset_questions():
-        assert f"'{q}'" in js
-    assert re.search(r"replayNote", js) and "Replay not ready" in js
+    assert "replayNote" in js and "Replay not ready" in js
+
+
+def test_question_matching_ignores_only_trivial_typing_differences():
+    """Tarek types the question: the same cases the page check runs in the browser."""
+    from app.replay import normalize_question as n
+    cases = json.loads((Path(server.ROOT) / "tests" / "question_match_cases.json").read_text(encoding="utf-8"))
+    for g in (cases, cases["apostrophes"]):
+        for q in g["match"]:
+            assert n(q) == n(g["recorded"]), q
+        for q in g["no_match"]:
+            assert n(q) != n(g["recorded"]), q
+
+
+def test_coverage_counts_a_recording_whose_question_differs_only_trivially(client, monkeypatch):
+    monkeypatch.setitem(server.STATE.demo.cfg, "questions", ["What's our revenue last quarter?"])
+    runs = [{"ok": True, "current": True, "question": "  what\u2019s our revenue last quarter ", "mode": "lost"},
+            {"ok": True, "current": True, "question": "What is our revenue last quarter?", "mode": "context"}]
+    monkeypatch.setattr(server.replay.ReplayStore, "index", lambda self, **k: runs)
+    cov = client.get("/recorded").json()["coverage"]
+    assert cov["ready"] == 1 and cov["missing"] == [{"question": "What's our revenue last quarter?", "mode": "context"}]

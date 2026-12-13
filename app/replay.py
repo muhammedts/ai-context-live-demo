@@ -53,8 +53,12 @@ def config_sha256(cfg: dict) -> str:
 
 
 def normalize_question(q: str) -> str:
-    """The same rule as the page: trim, collapse spaces, ignore case."""
-    return re.sub(r"\s+", " ", str(q or "").strip()).lower()
+    """The same rule as the page (normQuestion in web\\app.js). The question is typed on stage, so
+    only trivial typing differences are ignored: case, surrounding or repeated whitespace, trailing
+    punctuation, straight or curly apostrophes. Any other difference in wording does not match."""
+    q = re.sub(r"[\u2018\u2019\u02bc\u0060\u00b4]", "'", str(q or ""))
+    q = re.sub(r"\s+", " ", q).strip()
+    return re.sub(r"[\s?.!,;:\u061f\u2026]+$", "", q).lower()
 
 
 def seal(record: dict) -> str:

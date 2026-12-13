@@ -486,11 +486,9 @@ def save_recorded(demo: Demo, question: str, mode: str, timed: list[tuple[float,
 
 
 def preset_questions() -> list[str]:
-    """The page's preset questions, read from web\app.js (one list for the page, the server and run_demo)."""
-    import re as _re
-    js = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
-    block = _re.search(r"questions:\s*\[(.*?)\]", js, _re.S)
-    return _re.findall(r"'([^']+)'", block.group(1)) if block else []
+    """The three rehearsal questions (config.yaml `questions:`). Not shown on the page: Tarek types
+    them on stage; replay readiness needs a recording of each in each mode."""
+    return [str(q) for q in (STATE.demo.cfg.get("questions") or [])]
 
 
 @app.get("/recorded")
@@ -501,9 +499,10 @@ def recorded_index():
     prompts = {m: demo.prompt_sha256(m) for m in ("lost", "context")}
     runs = replay.ReplayStore(STATE.replay_dir).index(
         model=demo.cfg["model"], cfg=demo.cfg, workbook_sha256=demo.workbook_sha256, prompts=prompts)
-    have = {(r["question"], r["mode"]) for r in runs if r.get("ok") and r.get("current")}
+    norm = replay.normalize_question
+    have = {(norm(r["question"]), r["mode"]) for r in runs if r.get("ok") and r.get("current")}
     need = [(q, m) for q in preset_questions() for m in ("lost", "context")]
-    missing = [{"question": q, "mode": m} for q, m in need if (q, m) not in have]
+    missing = [{"question": q, "mode": m} for q, m in need if (norm(q), m) not in have]
     return {"runs": runs, "coverage": {"expected": len(need), "ready": len(need) - len(missing), "missing": missing}}
 
 
