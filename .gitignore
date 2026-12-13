@@ -19,3 +19,6 @@ models/
 
 # Run logs (requests and raw model replies; kept on the laptop for audits)
 runs/
+
+# Temporary browser profiles of tests\browser_check.py (deleted after each run)
+.browser-profiles/

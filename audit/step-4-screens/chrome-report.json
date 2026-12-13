@@ -1,0 +1,111 @@
+{
+  "browser": "chrome",
+  "version": "Chrome/158.0.8127.108",
+  "requests": [
+    "GET http://127.0.0.1:8765/",
+    "GET http://127.0.0.1:8765/style.css",
+    "GET http://127.0.0.1:8765/app.js",
+    "GET http://127.0.0.1:8765/health",
+    "GET http://127.0.0.1:8765/assets/graduate.png",
+    "GET http://127.0.0.1:8765/assets/graduate_happy.png",
+    "GET https://example.com/",
+    "POST http://127.0.0.1:8765/ask",
+    "GET http://127.0.0.1:8765/health",
+    "POST http://127.0.0.1:8765/ask",
+    "GET http://127.0.0.1:8765/health",
+    "GET http://127.0.0.1:8765/health",
+    "GET http://127.0.0.1:8765/health",
+    "GET http://127.0.0.1:8765/workbook",
+    "GET http://127.0.0.1:8765/health"
+  ],
+  "console": [
+    "log error: Failed to load resource: net::ERR_PROXY_CONNECTION_FAILED https://example.com/"
+  ],
+  "overflow": {
+    "1920 tab1 start": [],
+    "1920 tab1 done": [],
+    "1920 tab2 done": [],
+    "1920 workbook": [],
+    "1280 tab1": [],
+    "1280 tab2": [],
+    "1280 workbook": []
+  },
+  "runs": {
+    "lost": {
+      "page": {
+        "answer": "The revenue for the last quarter (July 15, 2026 to October 14, 2026) was 8,757,851. This figure is calculated by summing all invoice amounts (`AMT_LC`) from the `INV_HDR` table within that date range.",
+        "input": 2394,
+        "output": 228,
+        "total": 2622,
+        "steps": 2,
+        "page_seconds": 46.1,
+        "steps_listed": 1,
+        "run_state": "Done",
+        "error": null,
+        "compare": [
+          "The revenue for the last quarter (July 15, 2026 to October 14, 2026) was 8,757,851. This figure is calculated by summing all invoice amounts (`AMT_LC`) from the `INV_HDR` table within that date range.",
+          "2,622",
+          "2",
+          "46.1"
+        ]
+      },
+      "server_log_done": {
+        "t": 1797155208.471,
+        "kind": "done",
+        "type": "done",
+        "mode": "lost",
+        "model": "qwen3.5:4b",
+        "answer": "The revenue for the last quarter (July 15, 2026 to October 14, 2026) was 8,757,851. This figure is calculated by summing all invoice amounts (`AMT_LC`) from the `INV_HDR` table within that date range.",
+        "stop_reason": "answer",
+        "queries": 1,
+        "input": 2394,
+        "output": 228,
+        "total": 2622,
+        "cached": 2204,
+        "steps": 2,
+        "seconds": 46.06,
+        "log": "D:\\Cowork\\RC_events\\Modern Data Platforms Building an AI-Ready Data Foundation\\live-demo\\runs\\20261213-124602-412885-lost.jsonl"
+      },
+      "wall": 46.3
+    },
+    "context": {
+      "page": {
+        "answer": "Revenue for the last quarter (July 1, 2026 to September 30, 2026) was SAR 9.2M, calculated as total invoices minus credit notes issued in that period.",
+        "input": 6753,
+        "output": 510,
+        "total": 7263,
+        "steps": 3,
+        "page_seconds": 98.1,
+        "steps_listed": 2,
+        "run_state": "Done",
+        "error": null,
+        "compare": [
+          "Revenue for the last quarter (July 1, 2026 to September 30, 2026) was SAR 9.2M, calculated as total invoices minus credit notes issued in that period.",
+          "7,263",
+          "3",
+          "98.1"
+        ]
+      },
+      "server_log_done": {
+        "t": 1797155307.67,
+        "kind": "done",
+        "type": "done",
+        "mode": "context",
+        "model": "qwen3.5:4b",
+        "answer": "Revenue for the last quarter (July 1, 2026 to September 30, 2026) was SAR 9.2M, calculated as total invoices minus credit notes issued in that period.",
+        "stop_reason": "answer",
+        "queries": 2,
+        "input": 6753,
+        "output": 510,
+        "total": 7263,
+        "cached": 6511,
+        "steps": 3,
+        "seconds": 98.06,
+        "log": "D:\\Cowork\\RC_events\\Modern Data Platforms Building an AI-Ready Data Foundation\\live-demo\\runs\\20261213-124649-594867-context.jsonl"
+      },
+      "wall": 98.9
+    }
+  },
+  "internet_probe": "blocked: Failed to fetch",
+  "non_local_requests": []
+}

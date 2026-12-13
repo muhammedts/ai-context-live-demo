@@ -48,6 +48,7 @@ import openpyxl
 import yaml
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from app.prompts import RUN_SQL_TOOL, system_prompt
@@ -465,6 +466,11 @@ def workbook():
     finally:
         book.close()
     return {"file": demo.workbook_path.name, "sheets": sheets}
+
+
+# Step 4: the page (web\index.html, style.css, app.js, assets) at /. Mounted last, so the API
+# routes above always win. Local files only.
+app.mount("/", StaticFiles(directory=ROOT / "web", html=True), name="web")
 
 
 def main() -> None:

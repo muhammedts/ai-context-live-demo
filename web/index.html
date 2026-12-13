@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Live demo: the new hire and the colleague</title>
+<link rel="stylesheet" href="/style.css">
+<link rel="icon" href="data:,">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <span class="brand-mark">Royal Cyber</span>
+    <span class="brand-title">Same model · same data · same question</span>
+  </div>
+  <nav class="tabs" role="tablist">
+    <button class="tab" role="tab" id="tab-lost" data-tab="lost" aria-selected="true"><kbd>1</kbd> New hire</button>
+    <button class="tab" role="tab" id="tab-context" data-tab="context" aria-selected="false"><kbd>2</kbd> Colleague</button>
+  </nav>
+  <button class="ghost" id="show-workbook" type="button">Show the workbook</button>
+</header>
+
+<main id="stage">
+  <!-- One panel per tab. Both are built from the same template below by app.js. -->
+</main>
+
+<section class="compare" aria-label="Comparison of the last result in each tab">
+  <div class="compare-card" id="cmp-lost">
+    <div class="compare-head"><span class="dot dot-lost"></span>New hire <span class="muted">· data sheets only</span></div>
+    <div class="compare-answer" data-k="answer">No answer yet</div>
+    <div class="compare-stats">
+      <span><b data-k="total">–</b> tokens</span><span><b data-k="steps">–</b> steps</span><span><b data-k="seconds">–</b> s</span>
+    </div>
+  </div>
+  <div class="compare-card" id="cmp-context">
+    <div class="compare-head"><span class="dot dot-context"></span>Colleague <span class="muted">· data sheets + context sheets</span></div>
+    <div class="compare-answer" data-k="answer">No answer yet</div>
+    <div class="compare-stats">
+      <span><b data-k="total">–</b> tokens</span><span><b data-k="steps">–</b> steps</span><span><b data-k="seconds">–</b> s</span>
+    </div>
+  </div>
+</section>
+
+<footer class="footer">
+  <span id="health"><span class="status-dot" id="health-dot"></span><span id="health-text">Checking the local model…</span></span>
+  <span class="muted">Everything runs on this laptop. No internet.</span>
+  <span class="muted">Keys: <kbd>1</kbd> <kbd>2</kbd> switch tabs · <kbd>Enter</kbd> asks</span>
+</footer>
+
+<template id="panel-template">
+  <section class="panel" role="tabpanel">
+    <aside class="who">
+      <img class="who-pic" alt="">
+      <div class="who-name"></div>
+      <div class="who-sub"></div>
+      <dl class="badge"></dl>
+    </aside>
+    <div class="work">
+      <form class="ask" autocomplete="off">
+        <input class="question" type="text" maxlength="500" aria-label="Question">
+        <button class="ask-btn" type="submit">Ask</button>
+      </form>
+      <div class="presets"></div>
+      <div class="answer-box">
+        <div class="answer-head">
+          <span>Answer</span>
+          <!-- Step 5: replay shows this label; it can never be hidden while a recording plays. -->
+          <span class="recorded-label" hidden>Recorded run</span>
+          <span class="run-state"></span>
+        </div>
+        <div class="answer" aria-live="polite"></div>
+        <div class="error" role="alert" hidden></div>
+      </div>
+      <div class="did">
+        <div class="did-head">What the AI did <span class="muted">(click a step to see its SQL)</span></div>
+        <ol class="did-list"></ol>
+      </div>
+      <div class="counters">
+        <div class="counter"><b data-c="input">0</b><span>input tokens</span></div>
+        <div class="counter"><b data-c="output">0</b><span>output tokens</span></div>
+        <div class="counter total"><b data-c="total">0</b><span>total tokens</span></div>
+        <div class="counter"><b data-c="steps">0</b><span>steps</span></div>
+        <div class="counter"><b data-c="seconds">0.0</b><span>seconds <small>(page clock, question to answer)</small></span></div>
+      </div>
+    </div>
+  </section>
+</template>
+
+<div class="modal" id="workbook" hidden>
+  <div class="modal-box" role="dialog" aria-label="The workbook">
+    <div class="modal-head">
+      <span id="wb-title">The workbook</span>
+      <button class="ghost" id="wb-close" type="button">Close <kbd>Esc</kbd></button>
+    </div>
+    <div class="wb-sheets" id="wb-sheets"></div>
+    <div class="wb-note" id="wb-note"></div>
+    <div class="wb-table-wrap"><table class="wb-table" id="wb-table"></table></div>
+  </div>
+</div>
+
+<script src="/app.js"></script>
+</body>
+</html>
