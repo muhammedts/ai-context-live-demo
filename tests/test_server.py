@@ -110,7 +110,9 @@ def test_workbook_returns_every_sheet(client):
     data = client.get("/workbook").json()
     assert data["file"] == "demo_data.xlsx"
     names = [s["name"] for s in data["sheets"]]
-    assert names == ["INV_HDR", "CN_HDR", "RCPT", "CUST", "ctx_metrics", "ctx_tables", "ctx_columns", "ctx_rules"]
+    estate = ["INV_HDR_BAK", "INV_STG", "INV_LN", "TAX_DTL", "SO_HDR", "QT_HDR", "GL_JRNL", "GL_ACCT", "AR_AGE",
+              "RCPT_UNAPP", "CN_TMP", "CUST_OLD", "PRD", "FX_RT", "DEPT", "RGN_MAP"]
+    assert names == ["INV_HDR", "CN_HDR", "RCPT", "CUST", *estate, "ctx_metrics", "ctx_tables", "ctx_columns", "ctx_rules"]
     kinds = {s["name"]: s["kind"] for s in data["sheets"]}
     assert kinds["INV_HDR"] == "data" and kinds["ctx_rules"] == "context"
     inv = data["sheets"][0]

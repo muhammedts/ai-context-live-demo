@@ -25,6 +25,9 @@ from app.workbook import SAMPLE_ROWS, SCHEMA_TEMPLATE_WORDS, is_context_sheet, l
 WORKBOOK = ROOT / "data" / "demo_data.xlsx"
 GENERATOR = ROOT / "data" / "make_demo_data.py"
 Q3 = ("2026-07-01", "2026-09-30")
+CERTIFIED = ["INV_HDR", "CN_HDR", "RCPT", "CUST"]
+ESTATE = ["INV_HDR_BAK", "INV_STG", "INV_LN", "TAX_DTL", "SO_HDR", "QT_HDR", "GL_JRNL", "GL_ACCT", "AR_AGE",
+          "RCPT_UNAPP", "CN_TMP", "CUST_OLD", "PRD", "FX_RT", "DEPT", "RGN_MAP"]   # the rest of the data estate (decision of 13 Dec 2026)
 
 
 @pytest.fixture(scope="module")
@@ -119,7 +122,7 @@ def test_last_quarter_has_credit_notes_against_earlier_invoices(wb):
 def test_no_ctx_sheet_becomes_a_table(wb):
     names = openpyxl.load_workbook(WORKBOOK, read_only=True).sheetnames
     expected_tables = [n for n in names if not is_context_sheet(n)]
-    assert wb.tables == expected_tables == ["INV_HDR", "CN_HDR", "RCPT", "CUST"]
+    assert wb.tables == expected_tables == CERTIFIED + ESTATE
     assert wb.context_sheets == ["ctx_metrics", "ctx_tables", "ctx_columns", "ctx_rules"]
     in_db = {r[0] for r in wb.con.execute("SELECT table_name FROM information_schema.tables").fetchall()}
     assert in_db == set(expected_tables)
@@ -197,10 +200,23 @@ def leaked_words(schema_text: str, context_text: str, path: Path = WORKBOOK) -> 
     return words(schema_text) & (words(context_text) - shown_vocabulary(path))
 
 
+def identifier_words(path: Path = WORKBOOK) -> set[str]:
+    """Words of data-sheet names and their column headers: identifiers, allowed in both texts."""
+    out = set()
+    for name, rows in raw_sheets(path).items():
+        if not is_context_sheet(name) and rows:
+            out |= words(name)
+            for v in rows[0]:
+                out |= words(str(v))
+    return out
+
+
 def leaked_phrases(schema_text: str, context_text: str) -> set[tuple[str, ...]]:
-    """Phrase check: no run of 3 consecutive words from the context text may occur
-    in the schema text, whatever the words are."""
-    return phrases(schema_text) & phrases(context_text)
+    """Phrase check: no run of 3 consecutive words from the context text may occur in the schema
+    text, unless every word of it is an identifier word (a table name such as INV_HDR_BAK, which the
+    context's catalog names too)."""
+    ids = identifier_words()
+    return {p for p in phrases(schema_text) & phrases(context_text) if not set(p) <= ids}
 
 
 def test_schema_text_contains_no_word_from_the_context_sheets(wb):
@@ -231,6 +247,23 @@ EXPECTED_COLUMNS = {
                ("RSN_CD", "VARCHAR")],
     "RCPT": [("RCPT_NO", "VARCHAR"), ("INV_NO", "VARCHAR"), ("VAL_DT", "DATE"), ("AMT_LC", "BIGINT")],
     "CUST": [("CUST_ID", "VARCHAR"), ("NM", "VARCHAR"), ("SEG", "VARCHAR"), ("RGN", "VARCHAR")],
+    # the rest of the estate: dates are DATE, whole riyals and counters BIGINT, codes and names VARCHAR
+    "INV_HDR_BAK": [("INV_NO", "VARCHAR"), ("CUST_ID", "VARCHAR"), ("DOC_DT", "DATE"), ("AMT_LC", "BIGINT"), ("STS", "VARCHAR"), ("EXT_DT", "DATE")],
+    "INV_STG": [("STG_ID", "VARCHAR"), ("INV_NO", "VARCHAR"), ("DOC_DT", "DATE"), ("AMT_LC", "BIGINT"), ("PST_FLG", "VARCHAR"), ("LOAD_ID", "BIGINT")],
+    "INV_LN": [("INV_NO", "VARCHAR"), ("LN_NO", "BIGINT"), ("PRD_CD", "VARCHAR"), ("QTY", "BIGINT"), ("LN_AMT", "BIGINT"), ("TAX_AMT", "BIGINT"), ("GRS_AMT", "BIGINT")],
+    "TAX_DTL": [("INV_NO", "VARCHAR"), ("TAX_CD", "VARCHAR"), ("TAX_BASE", "BIGINT"), ("TAX_AMT", "BIGINT")],
+    "SO_HDR": [("SO_NO", "VARCHAR"), ("CUST_ID", "VARCHAR"), ("ORD_DT", "DATE"), ("ORD_AMT", "BIGINT"), ("SO_STS", "VARCHAR")],
+    "QT_HDR": [("QT_NO", "VARCHAR"), ("CUST_ID", "VARCHAR"), ("QT_DT", "DATE"), ("QT_AMT", "BIGINT"), ("WON_FLG", "VARCHAR")],
+    "GL_JRNL": [("JE_NO", "VARCHAR"), ("JE_DT", "DATE"), ("ACCT_CD", "VARCHAR"), ("DR_AMT", "BIGINT"), ("CR_AMT", "BIGINT"), ("SRC_CD", "VARCHAR")],
+    "GL_ACCT": [("ACCT_CD", "VARCHAR"), ("ACCT_GRP", "VARCHAR"), ("NRM_BAL", "VARCHAR"), ("ACT_FLG", "VARCHAR")],
+    "AR_AGE": [("SNAP_DT", "DATE"), ("CUST_ID", "VARCHAR"), ("B000_030", "BIGINT"), ("B031_060", "BIGINT"), ("B061_090", "BIGINT"), ("B091_P", "BIGINT"), ("TOT_OS", "BIGINT")],
+    "RCPT_UNAPP": [("RCPT_NO", "VARCHAR"), ("VAL_DT", "DATE"), ("AMT_LC", "BIGINT"), ("BNK_REF", "VARCHAR")],
+    "CN_TMP": [("CN_NO", "VARCHAR"), ("INV_NO", "VARCHAR"), ("DOC_DT", "DATE"), ("AMT_LC", "BIGINT"), ("APR_FLG", "VARCHAR")],
+    "CUST_OLD": [("CUST_ID", "VARCHAR"), ("NM", "VARCHAR"), ("SEG", "VARCHAR"), ("RGN", "VARCHAR"), ("VLD_TO", "DATE")],
+    "PRD": [("PRD_CD", "VARCHAR"), ("PRD_GRP", "VARCHAR"), ("UOM", "VARCHAR"), ("LST_PRC", "BIGINT")],
+    "FX_RT": [("RT_DT", "DATE"), ("FROM_CCY", "VARCHAR"), ("TO_CCY", "VARCHAR"), ("RT_X10000", "BIGINT")],
+    "DEPT": [("DEPT_CD", "VARCHAR"), ("DEPT_GRP", "VARCHAR"), ("CC_CD", "VARCHAR")],
+    "RGN_MAP": [("RGN", "VARCHAR"), ("RGN_OLD", "VARCHAR"), ("VLD_FROM", "DATE")],
 }
 
 
@@ -617,8 +650,13 @@ def test_duckdb_is_locked_down(wb):
 
 # ---------------------------------------------------------------- the semantic layer (mode 2, 13 Dec 2026)
 
-def test_semantic_layer_lists_every_real_table_and_column_with_its_type(wb):
+def test_semantic_layer_lists_every_certified_table_and_column_with_its_type(wb):
+    for table in ESTATE:   # not documented: named once in the catalog rule, not expanded
+        assert f"TABLE {table}" not in wb.semantic_text and wb.semantic_text.count(table) >= 1
+    assert "Not certified for reporting" in wb.semantic_text
     for table, cols in wb.columns.items():
+        if table in ESTATE:
+            continue
         assert f"TABLE {table}" in wb.semantic_text
         block = wb.semantic_text.split(f"TABLE {table}", 1)[1].split("\nTABLE ", 1)[0].split("\n\n", 1)[0]
         for col, typ in cols:
