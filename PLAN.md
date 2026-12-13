@@ -26,7 +26,7 @@ One local web page that looks like any other AI chat tool: a generic "AI Assista
 
 The two modes are a switch in the header (keys 1 and 2). Every answer carries a tag with its mode. The page has:
 
-- A composer with three one-click questions on the empty page, the first being "What was our revenue last quarter?".
+- A composer on an empty page with a greeting and a one-line hint, and no suggested questions: Tarek types each question himself on stage, so the room sees nothing is pre-loaded (decision of 13 December 2026, Tarek: "remove the recommendations, i will write it to be more transparent"). The three rehearsal questions live in `config.yaml` (`questions:`) for tests, rehearsal and recordings, never on screen.
 - The answer, streaming word by word, in large text.
 - A "Ran N queries" block above each answer that lists each query the model ran, in plain words, with the SQL and its result on click. While a query runs it says "Running query N…" (the server's query_started event).
 - A stats line under each answer: input tokens, output tokens, total tokens, number of steps (model calls) and seconds.
@@ -248,7 +248,7 @@ Audit step 3. Check error paths: Ollama not running, model not pulled, model rep
 
 ### Step 4: Web page
 
-- Build: `web\index.html`, `styles.css` and `app.js`, built from the Claude Design source in `design\`. A generic AI assistant: mode switch, one-click questions, streaming answer, "Ran N queries" block, stats line, Compare panel, Data view. Text readable at 1920 by 1080 from 10 meters. Keys: 1 and 2 switch mode and R plays the recorded run, but all three are ignored while typing in the composer; Alt+1 and Alt+2 switch mode from anywhere; Enter asks; typing a letter anywhere focuses the composer. The Compare panel needs full screen (F11) at 1280 by 720.
+- Build: `web\index.html`, `styles.css` and `app.js`, built from the Claude Design source in `design\`. A generic AI assistant: mode switch, typed questions (no suggested questions since 13 Dec 2026), streaming answer, "Ran N queries" block, stats line, Compare panel, Data view. Text readable at 1920 by 1080 from 10 meters. Keys: 1 and 2 switch mode and R plays the recorded run, but all three are ignored while typing in the composer; Alt+1 and Alt+2 switch mode from anywhere; Enter asks; typing a letter anywhere focuses the composer. The Compare panel needs full screen (F11) at 1280 by 720.
 - Done when: both tabs work end to end in Edge and Chrome with the network cable out and Wi-Fi off. Both tabs are also proven to work with the network off (carried over from the step 0 audit).
 
 ```text
@@ -257,7 +257,7 @@ Audit step 4. Open the page with the network disabled and list every request tha
 
 ### Step 5: Fallback and one-click start
 
-- Build: replay mode and `run_demo.bat`. Every successful run is saved to `replay\`. Pressing R replays a saved real run of the same question in the same mode at its recorded speed, with a visible "Recorded run" label; when there is none, the page says "No recorded run for this question" and replays nothing. Never sample data. The start script starts Ollama, loads the model, starts the app and opens the page.
+- Build: replay mode and `run_demo.bat`. Every successful run is saved to `replay\`. Pressing R replays a saved real run of the same question in the same mode at its recorded speed (because the question is typed, "the same question" ignores only case, surrounding or repeated spaces, trailing punctuation and straight or curly apostrophes; any other difference in wording does not match), with a visible "Recorded run" label; when there is none, the page says "No recorded run for this question" and replays nothing. Never sample data. The start script starts Ollama, loads the model, starts the app and opens the page.
 - Done when: from a cold laptop, one double-click gives a working page in under 2 minutes, replay works with Ollama stopped, and pressing R during a live answer cancels the live stream, shows the Recorded run label and leaves the comparison strip usable. The Ollama process that serves the demo is proven to start with cloud features disabled, for that process only (carried over from the step 0 audit).
 
 ```text
@@ -266,7 +266,7 @@ Audit step 5. Confirm the "Recorded run" label always shows in replay and cannot
 
 ### Step 6: Rehearsal report
 
-- Build: `tests\rehearsal.py` runs the three preset questions 10 times in each tab on the presentation laptop, alternating which tab goes first, and writes `audit\rehearsal.md`: answers, steps, tokens and seconds, with the median and the worst case.
+- Build: `tests\rehearsal.py` runs the three rehearsal questions (`config.yaml` `questions:`) 10 times in each tab on the presentation laptop, alternating which tab goes first, and writes `audit\rehearsal.md`: answers, steps, tokens and seconds, with the median and the worst case.
 - Done when: Tab 2 passes the scorer in every run, the worst-case time per answer (warm model) is under 120 seconds (the same cutoff as on stage), and the report records tokens, cached tokens, steps and time for both tabs exactly as they came out.
 
 ```text
@@ -279,8 +279,8 @@ The demo adds about 3 minutes to a talk of about 22 minutes, which fits the 30-m
 
 | Moment | What Tarek does | What the room sees |
 | --- | --- | --- |
-| After slide 12 | Picks mode 1 "Data only" (key 1), clicks the revenue question | Whatever the model does without context: a guess, a question back, or an answer with its assumptions. The counters climb. |
-| After slide 13 | Picks mode 2 "Data + Context" (key 2), clicks the same question | SAR 9.2M in net invoiced sales, with the period and the calculation. The Compare panel shows both runs. |
+| After slide 12 | Picks mode 1 "Data only" (key 1), types "What was our revenue last quarter?" and presses Enter | Whatever the model does without context: a guess, a question back, or an answer with its assumptions. The counters climb. |
+| After slide 13 | Picks mode 2 "Data + Context" (key 2), types the same question | SAR 9.2M in net invoiced sales, with the period and the calculation. The Compare panel shows both runs. |
 | Slide 14 | Returns to the deck | The payoff: why the assistant can now defend the number |
 
 Three safeguards for a live run:

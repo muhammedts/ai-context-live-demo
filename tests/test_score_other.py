@@ -82,10 +82,17 @@ def test_credit_wrong_answers_fail(answer):
 
 
 def test_every_preset_question_has_a_scorer():
-    import re
-    presets = re.findall(r"'([^']+\?)'", open(Path(__file__).resolve().parents[1] / "web" / "app.js",
-                                               encoding="utf-8").read().split("questions", 1)[1][:600])
-    assert presets and all(q in SCORERS for q in presets), presets
+    import yaml
+    presets = yaml.safe_load(open(Path(__file__).resolve().parents[1] / "config.yaml", encoding="utf-8"))["questions"]
+    assert len(presets) == 3 and all(q in SCORERS for q in presets), presets
+
+
+def test_the_page_shows_no_suggested_questions():
+    """Tarek types the question on stage (13 Dec 2026): no chips, the empty state keeps a hint."""
+    root = Path(__file__).resolve().parents[1] / "web"
+    page = "".join(open(root / f, encoding="utf-8").read() for f in ("index.html", "app.js", "styles.css"))
+    assert "chip" not in page and "questions:" not in page
+    assert 'class="empty__hint"' in page
 
 
 # ---------------------------------------------------------------- step 2/5 audit (13 Dec 2026): Codex's cases and siblings

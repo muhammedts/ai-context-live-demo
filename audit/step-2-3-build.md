@@ -968,3 +968,14 @@ credit phrasings and roles). Full suite: `574 passed`.
 Re-scored every recorded run from its raw log with the new scorers (`tests\rescore_runs.py`, same four
 tables): unchanged. Revenue: Data + Context 20/20, Data only 0/20; cash 3/3 (0/3 on text alone) and
 0/3; credit notes 3/3 and 0/3; segment 0/3 and 0/3.
+
+## No suggested questions on screen (13 December 2026, Tarek)
+
+Tarek: "remove the recommendations, i will write it to be more transpernt". He types each question on stage.
+
+- `web\`: the three chips are gone. The empty state keeps the greeting and adds a quiet hint, "Type a question below, in your own words."; chip CSS removed.
+- `config.yaml` `questions:` holds the three rehearsal questions (tests, rehearsal, recordings). This is not an answer-shaping key, so it does not change the recordings' config hash.
+- R matching (`normQuestion` in `web\app.js`): it ignores only case, surrounding or repeated whitespace, trailing punctuation (`? . ! , ; :` and the Arabic question mark) and straight or curly apostrophes. Any other difference in wording does not match, and there is no fuzzy matching. Cases are in `tests\question_match_cases.json`: 14 that must match and 14 that must not. The page check runs them in the browser.
+- Tests: `test_the_page_shows_no_suggested_questions`; `test_every_preset_question_has_a_scorer` now reads `config.yaml`. `tests\browser_check.py` types the first question, as on stage, instead of clicking a chip.
+- PLAN.md ("What the audience sees", step 4 and 5 text, the on-stage table) and README (the on-stage table) now say Tarek types the question.
+- Page check (`tests\browser_check.py --browser edge`, app on 8765): empty state has 0 chips and shows the hint; 0 of 28 matching cases wrong in the browser; no overflow at 1920x1080 or 1280x720; 0 non-local requests. Console errors are the check's own deliberate cases: health 503 while the model loads, the blocked internet probe, busy 409, and the over-long question's 422. Screens and report: `audit\step-4-screens\`.

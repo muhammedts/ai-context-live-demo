@@ -32,11 +32,6 @@
       { id: 'lost', label: 'Data only', key: '1' },
       { id: 'context', label: 'Data + Context', key: '2' }
     ],
-    questions: [
-      'What was our revenue last quarter?',
-      'How much cash did we collect last quarter?',
-      'How much did credit notes reduce revenue last quarter?'
-    ],
     // one short plain sentence per server error code (the server's own message is the tooltip)
     errors: {
       ollama_down: 'The model is not running. Start it on this laptop, then retry.',
@@ -698,9 +693,15 @@
     if (state.running) markStopped(state.running);
   }
 
+  // Tarek types the question on stage, so R matches through trivial typing differences only:
+  // case, surrounding or repeated spaces, trailing punctuation, straight or curly apostrophes.
+  // Any other difference in wording does not match (no fuzzy matching). Same rule: app\replay.py.
+  function normQuestion(q) {
+    return String(q || '').replace(/[\u2018\u2019\u02bc\u0060\u00b4]/g, "'").replace(/\s+/g, ' ').trim()
+      .replace(/[\s?.!,;:\u061f\u2026]+$/, '').toLowerCase();
+  }
   function sameQuestion(a, b) {
-    var norm = function (q) { return String(q || '').trim().replace(/\s+/g, ' ').toLowerCase(); };
-    return norm(a) === norm(b);
+    return normQuestion(a) === normQuestion(b);
   }
   // The newest saved run for this question in this mode, or undefined.
   function findRecorded(mode, question) {
@@ -787,7 +788,7 @@
    * ==================================================================== */
   function init() {
     ['top', 'recordedBadge', 'modeSwitch', 'status', 'statusText', 'compareBtn', 'dataBtn', 'themeBtn', 'scroll', 'thread',
-      'empty', 'chips', 'toast', 'toastText', 'composer', 'composerBox', 'question', 'sendBtn', 'stopBtn', 'modelName',
+      'empty', 'toast', 'toastText', 'composer', 'composerBox', 'question', 'sendBtn', 'stopBtn', 'modelName',
       'sampleNote', 'compare', 'compareClose', 'cards', 'dataOverlay', 'dataDialog', 'dataFile', 'dataClose', 'sheetTabs',
       'sheetPanel', 'sheetFoot', 'live', 'playRecordedBtn'].forEach(function (id) { ui[id] = $(id); });
     ui.banner = $('timeoutBanner');
@@ -804,13 +805,6 @@
     refreshHealth();
     setInterval(refreshHealth, 30000);
     loadWorkbook();
-
-    DEMO.questions.forEach(function (q) {
-      var chip = el('button', 'chip', q);
-      chip.type = 'button';
-      chip.addEventListener('click', function () { ask(q); });
-      ui.chips.appendChild(chip);
-    });
 
     ui.modeSwitch.addEventListener('click', function (e) {
       var b = e.target.closest('.seg__btn');
@@ -844,6 +838,7 @@
   window.AssistantUI = {
     DEMO: DEMO,
     state: state,
+    normQuestion: normQuestion,
     setRecorded: function (list) { DEMO.recorded = list || []; },   // [{ mode, question, events }] from real saved runs only
     playRecorded: playRecorded
   };

@@ -23,8 +23,8 @@ All figures in the workbook are illustrative; they describe no real company.
 
 | Moment | Presenter | Room sees |
 | --- | --- | --- |
-| After slide 12 | Mode 1, clicks the revenue question | Whatever the model does without context. Counters climb. |
-| After slide 13 | Mode 2, the same question | SAR 9.2M with period and calculation; the Compare panel shows both runs |
+| After slide 12 | Mode 1, Tarek types "What was our revenue last quarter?" (no suggested questions on screen) | Whatever the model does without context. Counters climb. |
+| After slide 13 | Mode 2, types the same question (R matches it through case, spacing, end punctuation and apostrophes only) | SAR 9.2M with period and calculation; the Compare panel shows both runs |
 | Slide 14 | Back to the deck | Why the assistant can now defend the number |
 
 Safeguards: start 10 minutes early and ask once in each mode (warm model); if an answer takes
