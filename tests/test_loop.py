@@ -17,7 +17,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
 
 from app import prompts  # noqa: E402
-from app.prompts import CONTEXT_BLOCK, RUN_SQL_TOOL, SYSTEM_TEMPLATE, long_date  # noqa: E402
+from app.prompts import RUN_SQL_TOOL, SYSTEM_TEMPLATE, long_date  # noqa: E402
 from app.server import FINAL_STEP_NOTE, CancelToken, Demo, ollama_client, require_loopback  # noqa: E402
 from fake_ollama import SlowServer, Scripted, final, text_reply, tool_reply  # noqa: E402
 
@@ -43,11 +43,14 @@ def of(events, kind):
 
 # ---------------------------------------------------- the two prompts
 
-def test_context_prompt_is_the_lost_prompt_plus_the_context_block(demo):
+def test_context_prompt_is_the_lost_prompt_with_the_semantic_layer_in_place_of_the_raw_schema(demo):
+    # The fairness rule since 13 December 2026 (Tarek): mode 1 gets the raw schema with sample rows,
+    # mode 2 gets the semantic layer built from the ctx_ sheets in its place. Nothing else differs.
     lost, context = demo.system_prompt("lost"), demo.system_prompt("context")
-    assert context == lost + CONTEXT_BLOCK.format(context_text=demo.wb.context_text)
-    assert demo.wb.context_text in context and demo.wb.context_text not in lost
-    assert demo.wb.schema_text in lost
+    assert lost.count(demo.wb.schema_text) == 1
+    assert context == lost.replace(demo.wb.schema_text, demo.wb.semantic_text)
+    assert demo.wb.semantic_text not in lost and demo.wb.schema_text not in context
+    assert "SAMPLE ROWS" in lost and "SAMPLE ROWS" not in context
 
 
 def test_shared_prompt_and_tool_name_no_figure_measure_or_period():
@@ -67,14 +70,14 @@ def test_both_prompts_get_the_demo_date():
     assert long_date("2026-10-15") == "Thursday 15 October 2026"
     p = prompts.system_prompt("lost", "S", "2026-10-15", "C")
     assert "Today is Thursday 15 October 2026 (2026-10-15)." in p
-    assert prompts.system_prompt("context", "S", "2026-10-15", "C").startswith(p)
+    assert prompts.system_prompt("context", "S", "2026-10-15", "C") == p.replace("\nS\n", "\nC\n")
     with pytest.raises(ValueError):
         prompts.system_prompt("other", "S", "2026-10-15", "C")
 
 
-# ---------------------------------------------------- the two raw requests differ only by the context text
+# ---------------------------------------------------- the two raw requests differ only by the data block
 
-def test_raw_requests_differ_only_by_the_context_text(demo):
+def test_raw_requests_differ_only_by_the_data_block(demo):
     script = [tool_reply(SQL), text_reply("SAR 9.2M")]
     fake_lost, fake_ctx = Scripted(script), Scripted(script)
     run(demo, fake_lost, "lost")
@@ -83,7 +86,7 @@ def test_raw_requests_differ_only_by_the_context_text(demo):
     for a, b in zip(fake_lost.requests, fake_ctx.requests):
         a2, b2 = copy.deepcopy(a), copy.deepcopy(b)
         sys_a, sys_b = a2["messages"][0].pop("content"), b2["messages"][0].pop("content")
-        assert sys_b == sys_a + CONTEXT_BLOCK.format(context_text=demo.wb.context_text)
+        assert sys_b == sys_a.replace(demo.wb.schema_text, demo.wb.semantic_text)
         assert a2 == b2  # model, options (temperature, seed, num_predict, num_ctx), think, keep_alive, tools, rest of messages
     first = fake_lost.requests[0]
     assert first["model"] == demo.cfg["model"] and first["options"] == demo.cfg["options"]

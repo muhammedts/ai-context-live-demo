@@ -18,7 +18,7 @@ After each step:
 When I say "audit N is in", read audit\step-N-audit.md. Fix every finding, add a "Fixes" section to step-N-build.md, and stop again.
 
 Hard rules:
-- Never hard-code an answer, a number or a token count. Both tabs use the same model, tools, step limit and settings. The only difference is the ctx_ sheets.
+- Never hard-code an answer, a number or a token count. Same model, settings, question, tools, step limit and workbook data. Mode 1 receives the raw schema with sample rows; mode 2 receives the semantic layer built from the ctx_ sheets in its place. Nothing is hard-coded and every number comes from the model's own SQL.
 - Never tell the model to be wrong or vague in Tab 1. What Tab 1 answers is an observation, not a target. Tokens, steps and time are observations too.
 - Every run starts a fresh conversation.
 - No internet at run time: no CDN links, no web fonts, no remote calls except localhost.

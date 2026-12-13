@@ -315,6 +315,7 @@
     if (m.status === 'stopped') parts.push('Stopped');
     if (m.tokens && m.tokens.total) {
       parts.push(fmt(m.tokens.input) + ' input', fmt(m.tokens.output) + ' output', fmt(m.tokens.total) + ' total tokens');
+      if (typeof m.tokens.new === 'number') parts.push(fmt(m.tokens.new) + ' new (not from cache)');
     }
     if (m.modelSteps) parts.push(m.modelSteps + (m.modelSteps === 1 ? ' step' : ' steps'));
     parts.push(m.seconds.toFixed(1) + ' s');
@@ -445,7 +446,10 @@
       sync();
       card.appendChild(ans); card.appendChild(more);
       var nums = el('div', 'card__nums');
-      [[fmt(r.total), 'total tokens'], [String(r.steps), r.steps === 1 ? 'step' : 'steps'], [r.seconds.toFixed(1), 'seconds']].forEach(function (p) {
+      var blocks = [[fmt(r.total), 'total tokens']];
+      if (r.newTokens !== null && r.newTokens !== undefined) blocks.push([fmt(r.newTokens), 'new tokens']);
+      blocks.push([String(r.steps), r.steps === 1 ? 'step' : 'steps'], [r.seconds.toFixed(1), 'seconds']);
+      blocks.forEach(function (p) {
         var b = el('div', 'num-block');
         b.appendChild(el('span', 'num-block__value', p[0]));
         b.appendChild(el('span', 'num-block__label', p[1]));
@@ -528,7 +532,7 @@
         renderTool(m); renderAnswer(m);
         break;
       case 'tokens':
-        m.tokens = { input: ev.input, output: ev.output, total: ev.total, cached: ev.cached };
+        m.tokens = { input: ev.input, output: ev.output, total: ev.total, cached: ev.cached, new: ev.new };
         m.modelSteps = ev.steps;
         if (m.source) m.seconds = m.source.seconds();            // the page's stopwatch, as everywhere
         renderTool(m); renderStats(m);
@@ -570,14 +574,14 @@
     m.answer = String(ev.answer || '').trim();
     m.noAnswer = !m.answer;
     if (m.noAnswer) m.answer = 'The model returned no answer.';
-    m.tokens = { input: ev.input, output: ev.output, total: ev.total, cached: ev.cached };
+    m.tokens = { input: ev.input, output: ev.output, total: ev.total, cached: ev.cached, new: ev.new };
     m.modelSteps = ev.steps;
     m.seconds = m.source ? m.source.seconds() : m.seconds;     // page stopwatch: click to the done event
     m.serverSeconds = ev.seconds;
     m.toolOpen = false;
     endRun(m);
     if (ui.status.dataset.state !== 'ready') refreshHealth();   // an answer arrived: ask the server again
-    state.last[m.mode] = { question: m.question, answer: m.answer, total: ev.total || 0, steps: ev.steps || 0, seconds: m.seconds, recorded: m.recorded };
+    state.last[m.mode] = { question: m.question, answer: m.answer, total: ev.total || 0, newTokens: (typeof ev.new === 'number' ? ev.new : null), steps: ev.steps || 0, seconds: m.seconds, recorded: m.recorded };
     renderRun(m);
     if (!ui.compare.hidden) renderCompare();
     announce('Answer ready');
