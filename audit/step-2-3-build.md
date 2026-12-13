@@ -486,7 +486,7 @@ I did not rewrite `audit\baseline.txt`. Rewriting it would hide the change, so t
 
 ## Fixes (steps 2-3 audit)
 
-Codex's report (FAIL for both steps) is copied unchanged as `audit\step-2-3-audit.md`
+Codex's report (FAIL for both steps) is copied unchanged as `audit\step-2-3-audit.md` (now `audit\archive\step-2-3-audit.md`)
 (SHA-256 F27F35CA86375E8401CD4AC7377A7F34D3CE0F4BB5BFC03FA5E3CCD07D66A8CE, same as the file in
 `%TEMP%\RC-live-demo-audits\`).
 
@@ -598,7 +598,7 @@ Tab 1's answer changed with the shared wording, as an observation: it now adds i
 receipts for 15 July–14 October (17,115,692), instead of invoices only (8,757,851).
 
 **20 alternating runs after the speed-up** (`audit\step-2-runs.md`; the earlier table is kept as
-`audit\step-2-runs-before-speedup.md`):
+`audit\archive\step-2-runs-before-speedup.md`):
 
 ```
 context: n=10 pass=10 steps=2 total=4708 sec 58.26-103.66 median 92.77 answers=1
@@ -623,14 +623,14 @@ first messages are [system, user] in all 20: True
 
 ### 5. Outbound connections
 
-`tests\net_watch.ps1` samples every TCP connection every 0.5 s and records each new one to a
+`tests\net_watch.ps1` (now `tests\archive\net_watch.ps1`) samples every TCP connection every 0.5 s and records each new one to a
 non-loopback address with its process, parent and command line. It reads only. The committed CSVs keep process names and addresses but not the command lines of other programs.
 
-- During the full suite (`audit\net-watch-suite.csv`, 270 tests): no row from `python.exe` or
+- During the full suite (`audit\archive\net-watch-suite.csv`, 270 tests): no row from `python.exe` or
   `ollama.exe`. All rows come from programs already running on the laptop: Edge WebView2, Chrome,
   ChatGPT/Codex, Claude, Teams, Outlook, OneDrive, Microsoft Defender (MsSense, MpDlpService),
   Intune, Windows services.
-- During a live model run (`audit\net-watch-model.csv`, 146 rows): no row from `python.exe` or
+- During a live model run (`audit\archive\net-watch-model.csv`, 146 rows): no row from `python.exe` or
   `ollama.exe`. Same kinds of programs.
 - Python packages: no telemetry client is installed. `opentelemetry-api` is present because
   FastAPI requires it; it is the API only (no SDK, no exporter), so it sends nothing. DuckDB runs
@@ -925,7 +925,7 @@ Codex's report, copied unchanged: [audit/step-2-5-audit.md](step-2-5-audit.md) (
 
 The scorers take an optional `queries` list ([{sql, result, ok}] from the run log); `tests\step2_runs.py`
 now passes the model's queries, and `tests\rescore_runs.py` re-scores any table from its raw logs.
-Codex's cases and siblings: 33 new tests in `tests\test_score_other.py` (cash 14, credit 15, revenue 7,
+Codex's cases and siblings: 34 new tests in `tests\test_score_other.py` (cash 14, credit 14, revenue 6,
 including wrong queries: wrong table, joined to invoice dates, wrong dates, no query giving the figure).
 
 Re-scored every recorded run from its log (`tests\rescore_runs.py audit\semantic-runs-revenue.md

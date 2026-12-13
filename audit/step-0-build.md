@@ -361,7 +361,7 @@ Both models are below the 8 tok/s rule on this laptop. Options, cheapest first:
 
 ## Fixes (after audit 0: FAIL)
 
-Codex's report was copied unchanged from `C:\Users\MuhammedSoudi\AppData\Local\Temp\RC-live-demo-audits\step-0-audit.md` to `audit\step-0-audit.md`. Its SHA-256 equals the original's.
+Codex's report was copied unchanged from `C:\Users\MuhammedSoudi\AppData\Local\Temp\RC-live-demo-audits\step-0-audit.md` to `audit\step-0-audit.md` (now `audit\archive\step-0-audit.md`). Its SHA-256 equals the original's.
 
 ### Decisions on the findings
 
