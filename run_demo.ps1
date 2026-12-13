@@ -174,6 +174,9 @@ if (-not $listener) {
     $env:OLLAMA_NO_CLOUD = '1'
     $env:OLLAMA_HOST = "127.0.0.1:$OllamaPort"
     $env:OLLAMA_KEEP_ALIVE = '2h'
+    # Ollama drops the Iris Xe iGPU and runs on the CPU anyway; skipping the Vulkan probe saves the
+    # 2 to 6 minutes its GPU discovery took on this laptop. Inference is the same (CPU) either way.
+    $env:OLLAMA_VULKAN = '0'
     $p = Start-Process -FilePath $OllamaExe -ArgumentList 'serve' -WindowStyle Hidden -PassThru `
         -RedirectStandardError $errLog -RedirectStandardOutput $outLog
     Write-Step "Ollama: started the demo's own Ollama (pid $($p.Id)) with OLLAMA_NO_CLOUD=1, log $errLog"
