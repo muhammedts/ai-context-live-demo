@@ -1,5 +1,7 @@
 # Steps 2 and 3: build notes (question loop, SQL boundary, scorer, streaming API)
 
+> **Step 3 passed audit** (Codex re-audit at 1fb5f0f, 13 December 2026): [audit/step-2-3-4-audit.md](step-2-3-4-audit.md). Step 2 failed that audit on the scorer; see "Fixes (audit 2-3-4)" at the end.
+
 Tarek asked for steps 2 and 3 to be built together and audited together. This one file covers both steps.
 
 ## Result in short
