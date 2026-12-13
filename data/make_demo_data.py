@@ -205,6 +205,187 @@ def set_status(invoices: list[dict], credit_notes: list[dict], receipts: list[di
         inv["STS"] = "PD" if p == net else ("PT" if p > 0 else "OP")
 
 
+# ---------------------------------------------------------------- the rest of the data estate
+# Tarek's decision of 13 December 2026 ("Realistic data estate"): a real billing/ERP export holds more
+# than the certified tables: an old backup, staging, invoice lines, tax detail, orders, quotes, ledger
+# journals, an aging snapshot, unapplied receipts, draft credit notes and an old customer master.
+# All of them are internally consistent with the certified data, and several give a tempting but wrong
+# "revenue" for Q3. Built with their own random stream (ESTATE_SEED), after the certified tables, so the
+# certified tables and their sums are exactly what they were. Short codes only: nothing in a data sheet
+# explains a code (the leak tests still apply).
+
+ESTATE_SEED = SEED + 1
+ESTATE_TABLES = ["INV_HDR_BAK", "INV_STG", "INV_LN", "TAX_DTL", "SO_HDR", "QT_HDR", "GL_JRNL", "GL_ACCT",
+                 "AR_AGE", "RCPT_UNAPP", "CN_TMP", "CUST_OLD", "PRD", "FX_RT", "DEPT", "RGN_MAP"]
+TAX_RATE_PCT = 15
+
+
+def _seq(prefix: str, n: int, width: int = 5) -> str:
+    return f"{prefix}{n:0{width}d}"
+
+
+def make_estate(customers: list[dict], invoices: list[dict], credit_notes: list[dict],
+                receipts: list[dict]) -> dict[str, list[tuple]]:
+    rng = random.Random(ESTATE_SEED)
+    lq = QUARTERS[-1]
+    out: dict[str, list[tuple]] = {}
+
+    # INV_HDR_BAK: an extract of INV_HDR taken on 2026-09-01 (statuses as they were, August cut-off).
+    ext = date(2026, 9, 1)
+    out["INV_HDR_BAK"] = [("INV_NO", "CUST_ID", "DOC_DT", "AMT_LC", "STS", "EXT_DT")] + [
+        (i["INV_NO"], i["CUST_ID"], i["DOC_DT"], i["AMT_LC"], "OP" if i["DOC_DT"] > date(2026, 7, 15) else i["STS"], ext)
+        for i in invoices if i["DOC_DT"] < ext]
+
+    # INV_STG: the staging load of the last two quarters: posted rows, re-loaded duplicates, unposted rows.
+    stg, n = [], 0
+    for i in invoices:
+        if i["DOC_DT"] < QUARTERS[-2][0]:
+            continue
+        loads = 2 if rng.random() < 0.09 else 1
+        for k in range(loads):
+            n += 1
+            stg.append((_seq("S", n, 6), i["INV_NO"], i["DOC_DT"], i["AMT_LC"], "Y", 7100 + k))
+    for k in range(14):
+        n += 1
+        d = rand_date(rng, lq[0], lq[1])
+        stg.append((_seq("S", n, 6), f"I26P{k + 1:04d}", d, rng.randint(40_000, 160_000), "N", 7101))
+    stg.sort(key=lambda r: (r[2], r[0]))
+    out["INV_STG"] = [("STG_ID", "INV_NO", "DOC_DT", "AMT_LC", "PST_FLG", "LOAD_ID")] + stg
+
+    # INV_LN: invoice lines; LN_AMT adds up to the invoice, tax on top, GRS_AMT = LN_AMT + TAX_AMT.
+    prds = [f"P{k:03d}" for k in range(1, 31)]
+    lines = []
+    for i in invoices:
+        k = rng.choice([1, 1, 2, 2, 3, 4])
+        nets = scale_to([rng.uniform(0.5, 1.5) for _ in range(k)], i["AMT_LC"])
+        for ln, net in enumerate(nets, 1):
+            tax = round(net * TAX_RATE_PCT / 100)
+            lines.append((i["INV_NO"], ln, rng.choice(prds), rng.randint(1, 40), net, tax, net + tax))
+    out["INV_LN"] = [("INV_NO", "LN_NO", "PRD_CD", "QTY", "LN_AMT", "TAX_AMT", "GRS_AMT")] + lines
+
+    # TAX_DTL: tax per invoice (the sum of its lines).
+    tax_by = defaultdict(lambda: [0, 0])
+    for inv, _, _, _, net, tax, _ in lines:
+        tax_by[inv][0] += net
+        tax_by[inv][1] += tax
+    out["TAX_DTL"] = [("INV_NO", "TAX_CD", "TAX_BASE", "TAX_AMT")] + [
+        (i["INV_NO"], "S15", tax_by[i["INV_NO"]][0], tax_by[i["INV_NO"]][1]) for i in invoices]
+
+    # SO_HDR: the order behind each invoice (booked earlier, sometimes for more), plus open orders.
+    so, n = [], 0
+    for i in invoices:
+        n += 1
+        so.append((_seq("SO", n), i["CUST_ID"], i["DOC_DT"] - timedelta(days=rng.randint(5, 35)),
+                   round(i["AMT_LC"] * rng.uniform(1.0, 1.12)), "IV"))
+    for _ in range(38):
+        n += 1
+        so.append((_seq("SO", n), rng.choice(customers)["CUST_ID"], rand_date(rng, lq[0], AS_OF),
+                   rng.randint(30_000, 190_000), rng.choice(["BK", "BK", "CL"])))
+    so.sort(key=lambda r: (r[2], r[0]))
+    out["SO_HDR"] = [("SO_NO", "CUST_ID", "ORD_DT", "ORD_AMT", "SO_STS")] + so
+
+    # QT_HDR: quotes; about a third won.
+    qt = []
+    for n in range(1, 241):
+        d = rand_date(rng, QUARTERS[0][0], AS_OF)
+        qt.append((_seq("Q", n), rng.choice(customers)["CUST_ID"], d, rng.randint(25_000, 260_000),
+                   "Y" if rng.random() < 0.35 else "N"))
+    qt.sort(key=lambda r: (r[2], r[0]))
+    out["QT_HDR"] = [("QT_NO", "CUST_ID", "QT_DT", "QT_AMT", "WON_FLG")] + [
+        (f"Q{k:05d}", *r[1:]) for k, r in enumerate(qt, 1)]
+
+    # GL_JRNL: monthly summary journals by source, with month-end accruals reversed the next month.
+    months = []
+    m = date(QUARTERS[0][0].year, QUARTERS[0][0].month, 1)
+    while m <= date(2026, 9, 1):
+        months.append(m)
+        m = date(m.year + (m.month == 12), m.month % 12 + 1, 1)
+    gl, n = [], 0
+
+    def je(d, src, entries):
+        nonlocal n
+        n += 1
+        for acct, dr, cr in entries:
+            gl.append((_seq("JE", n), d, acct, dr, cr, src))
+
+    prev_acr = 0
+    for m in months:
+        end = date(m.year + (m.month == 12), m.month % 12 + 1, 1) - timedelta(days=1)
+        inv_m = [i for i in invoices if m <= i["DOC_DT"] <= end]
+        cn_m = [x for x in credit_notes if m <= x["DOC_DT"] <= end]
+        rc_m = [x for x in receipts if m <= x["VAL_DT"] <= end]
+        net = sum(i["AMT_LC"] for i in inv_m)
+        tax = sum(tax_by[i["INV_NO"]][1] for i in inv_m)
+        cnet = sum(x["AMT_LC"] for x in cn_m)
+        ctax = round(cnet * TAX_RATE_PCT / 100)
+        cash = sum(x["AMT_LC"] for x in rc_m)
+        je(end, "INV", [("1100", net + tax, 0), ("4000", 0, net), ("2200", 0, tax)])
+        if cnet:
+            je(end, "CN", [("4000", cnet, 0), ("2200", ctax, 0), ("1100", 0, cnet + ctax)])
+        je(end, "RCV", [("1000", cash, 0), ("1100", 0, cash)])
+        if prev_acr:
+            je(m, "REV", [("4000", prev_acr, 0), ("1150", 0, prev_acr)])
+        prev_acr = rng.randint(150_000, 420_000)
+        je(end, "ACR", [("1150", prev_acr, 0), ("4000", 0, prev_acr)])
+    out["GL_JRNL"] = [("JE_NO", "JE_DT", "ACCT_CD", "DR_AMT", "CR_AMT", "SRC_CD")] + gl
+
+    # GL_ACCT: the accounts used, codes only.
+    out["GL_ACCT"] = [("ACCT_CD", "ACCT_GRP", "NRM_BAL", "ACT_FLG")] + [
+        ("1000", "A", "D", "Y"), ("1100", "A", "D", "Y"), ("1150", "A", "D", "Y"), ("2200", "L", "C", "Y"),
+        ("4000", "I", "C", "Y"), ("4010", "I", "C", "N"), ("5000", "X", "D", "Y")]
+
+    # AR_AGE: open balance per customer on 2026-09-30, by days since the invoice date.
+    snap = lq[1]
+    credited, paid = defaultdict(int), defaultdict(int)
+    for x in credit_notes:
+        if x["DOC_DT"] <= snap:
+            credited[x["INV_NO"]] += x["AMT_LC"]
+    for x in receipts:
+        if x["VAL_DT"] <= snap:
+            paid[x["INV_NO"]] += x["AMT_LC"]
+    buckets = defaultdict(lambda: [0, 0, 0, 0])
+    for i in invoices:
+        if i["DOC_DT"] > snap:
+            continue
+        open_amt = i["AMT_LC"] - credited[i["INV_NO"]] - paid[i["INV_NO"]]
+        if open_amt <= 0:
+            continue
+        age = (snap - i["DOC_DT"]).days
+        buckets[i["CUST_ID"]][0 if age <= 30 else 1 if age <= 60 else 2 if age <= 90 else 3] += open_amt
+    out["AR_AGE"] = [("SNAP_DT", "CUST_ID", "B000_030", "B031_060", "B061_090", "B091_P", "TOT_OS")] + [
+        (snap, cid, *b, sum(b)) for cid, b in sorted(buckets.items())]
+
+    # RCPT_UNAPP: money in the bank not yet matched to an invoice.
+    un = sorted(((rand_date(rng, QUARTERS[-2][0], AS_OF), rng.randint(8_000, 75_000)) for _ in range(26)))
+    out["RCPT_UNAPP"] = [("RCPT_NO", "VAL_DT", "AMT_LC", "BNK_REF")] + [
+        (_seq("U26", k, 4), d, a, f"FT{rng.randint(10**7, 10**8 - 1)}") for k, (d, a) in enumerate(un, 1)]
+
+    # CN_TMP: draft credit notes, never approved.
+    cands = [i for i in invoices if i["DOC_DT"] >= QUARTERS[-2][0]]
+    drafts = sorted(((rand_date(rng, lq[0], lq[1]), rng.choice(cands)) for _ in range(17)), key=lambda x: x[0])
+    out["CN_TMP"] = [("CN_NO", "INV_NO", "DOC_DT", "AMT_LC", "APR_FLG")] + [
+        (_seq("T26", k, 4), inv["INV_NO"], d, min(rng.randint(5_000, 70_000), inv["AMT_LC"] // 2), "N")
+        for k, (d, inv) in enumerate(drafts, 1)]
+
+    # CUST_OLD: the customer master before the 2026 re-segmentation.
+    old_seg = {"ENT": "KEY", "SMB": "STD", "GOV": "PUB"}
+    out["CUST_OLD"] = [("CUST_ID", "NM", "SEG", "RGN", "VLD_TO")] + [
+        (x["CUST_ID"], x["NM"], old_seg[x["SEG"]] if rng.random() < 0.85 else "STD", x["RGN"], date(2025, 12, 31))
+        for x in customers]
+
+    # PRD: the product codes used on invoice lines; FX_RT: monthly rates, ISO numeric currency codes;
+    # DEPT: departments; RGN_MAP: an older region coding.
+    out["PRD"] = [("PRD_CD", "PRD_GRP", "UOM", "LST_PRC")] + [
+        (p, rng.choice(["HW", "SW", "SV", "CN"]), rng.choice(["EA", "BOX", "HR", "KG"]), rng.randint(50, 9_000)) for p in prds]
+    out["FX_RT"] = [("RT_DT", "FROM_CCY", "TO_CCY", "RT_X10000")] + [
+        (m, ccy, "682", base + rng.randint(-40, 40)) for m in months for ccy, base in (("840", 37500), ("978", 40800), ("784", 10211))]
+    out["DEPT"] = [("DEPT_CD", "DEPT_GRP", "CC_CD")] + [
+        (f"D{k:02d}", rng.choice(["OPS", "COM", "FIN", "ADM"]), f"CC{rng.randint(100, 999)}") for k in range(1, 13)]
+    out["RGN_MAP"] = [("RGN", "RGN_OLD", "VLD_FROM")] + [
+        (r, o, date(2026, 1, 1)) for r, o in (("CEN", "R1"), ("WST", "R2"), ("EST", "R3"), ("NTH", "R4"), ("STH", "R4"))]
+    return out
+
+
 # ---------------------------------------------------------------- context sheets
 # The semantic layer (Tarek's decision of 13 December 2026): mode 2 gets these sheets, joined with
 # the loader's real table and column names and types, in place of the raw schema and sample rows.
@@ -260,6 +441,8 @@ RULES = [
      "recent complete quarter before today.",),
     ("Amounts are whole Saudi riyals (SAR), excluding VAT. Report money in SAR millions with one decimal.",),
     ("Official sources: revenue from INV_HDR and CN_HDR; cash from RCPT.",),
+    ("Not certified for reporting (backups, staging, drafts, orders, quotes, ledger detail, snapshots): "
+     + ", ".join(ESTATE_TABLES) + ".",),
 ]
 
 
@@ -293,6 +476,7 @@ def build() -> tuple[dict[str, list[tuple]], dict[str, int]]:
         "CN_HDR": table(["CN_NO", "INV_NO", "DOC_DT", "AMT_LC", "RSN_CD"], credit_notes),
         "RCPT": table(["RCPT_NO", "INV_NO", "VAL_DT", "AMT_LC"], receipts),
         "CUST": table(["CUST_ID", "NM", "SEG", "RGN"], customers),
+        **make_estate(customers, invoices, credit_notes, receipts),
         "ctx_metrics": METRICS,
         "ctx_tables": TABLES,
         "ctx_columns": COLUMNS,

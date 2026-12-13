@@ -48,7 +48,24 @@ Claude Code builds each step; Codex audits it independently (see "How this was b
 ## Measured on the presentation laptop
 
 i7-1165G7, Iris Xe, 32 GB, Ollama on the CPU, `qwen3.5:4b`, about 6 output tokens per second.
-Measured 13 December 2026 with the semantic layer (`audit\semantic-runs-revenue.md`: 20 alternating
+
+**Current workbook: the realistic data estate** (14 December 2026, Tarek's decision card): 16 more data
+tables (backup, staging, invoice lines, orders, quotes, ledger, aging, drafts and others). Mode 2's
+semantic layer names them as not certified. Warm runs, alternating order (`audit\estate-measurement.md`):
+
+| Question | Mode | Correct | Median total tokens | Median new tokens | Median seconds | Steps |
+| --- | --- | --- | --- | --- | --- | --- |
+| Revenue | 2 · Data + Context | **10 of 10** | **3,007** | 389 | 38.0 | 2 |
+| Revenue | 1 · Data only | 0 of 10 | 3,956 | 102 | 18.2 | 1 (no query: makes up 378,985,000) |
+| Cash collected | 2 · Data + Context | **3 of 3** | **2,894** | 272 | **26.2** | 2 |
+| Cash collected | 1 · Data only | 0 of 3 | 8,126 | 414 | 47.2 | 2 |
+| Credit notes | 2 · Data + Context | **3 of 3** | **2,899** | 275 | **27.1** | 2 |
+| Credit notes | 1 · Data only | 0 of 3 | 8,027 | 313 | 38.0 | 2 |
+
+Cold (model unloaded first), mode 2 answered in 68 to 83 s. Mode 1 hit the 120 s read timeout before
+its first reply. `run_demo` warms the model and both prompts before the room sees anything.
+
+Before the estate (four data tables), measured 13 December 2026 with the semantic layer (`audit\semantic-runs-revenue.md`: 20 alternating
 runs; `audit\semantic-runs-cash-segment.md`: 3 per mode for the two other preset questions). Strict
 scorers in `tests\score.py`. **New tokens** = input tokens Ollama had to process (not served from its
 prompt cache) + output tokens; total tokens stays input + output.

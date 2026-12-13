@@ -114,10 +114,13 @@ The sample workbook reproduces slide 12, so the live numbers match the deck.
 | `CN_HDR` | Data | Credit notes and returns: `CN_NO`, `INV_NO`, `DOC_DT`, `AMT_LC`, `RSN_CD` | SAR 0.8M |
 | `RCPT` | Data | Bank receipts: `RCPT_NO`, `INV_NO`, `VAL_DT`, `AMT_LC` | SAR 7.6M |
 | `CUST` | Data | Customers: `CUST_ID`, `NM`, `SEG`, `RGN` |  |
+| 16 more data sheets | Data | The rest of a realistic billing/ERP export, consistent with the four certified tables: `INV_HDR_BAK` (backup cut on 1 September), `INV_STG` (staging: duplicates and unposted rows), `INV_LN` (invoice lines with tax), `TAX_DTL`, `SO_HDR` (sales orders), `QT_HDR` (quotes), `GL_JRNL` (monthly journals with accruals), `GL_ACCT`, `AR_AGE` (aging on 30 September), `RCPT_UNAPP` (unapplied receipts), `CN_TMP` (draft credit notes), `CUST_OLD`, `PRD`, `FX_RT`, `DEPT`, `RGN_MAP`. Several give a tempting but wrong Q3 "revenue": orders 11.6M, gross with tax 11.5M, staging 10.9M posted, ledger 9.0M. | not certified |
 | `ctx_metrics` | Context | Measures: revenue (net invoiced sales) = invoices minus credit notes, each by its own document date; revenue per customer attribute; gross invoiced sales; cash collected = receipts by value date |  |
 | `ctx_tables` | Context | One row per data table: what it holds and its grain |  |
 | `ctx_columns` | Context | One row per table and column: plain meaning, unit, allowed codes |  |
-| `ctx_rules` | Context | Fiscal quarters, currency, which table is the official source for which measure |  |
+| `ctx_rules` | Context | Fiscal quarters, currency, which table is the official source for which measure, and one line naming the other tables as not certified for reporting (no figures, no queries) |  |
+
+Decision (13 December 2026, Tarek, decision card "Realistic data estate"): make the gap between the modes obvious with a realistic data estate, but "make sure this is not taking forever in the demo". The extra tables are built from their own random stream, so the four certified tables and their sums are byte-for-byte unchanged. Mode 1 gets every data table (names, columns, types, three sample rows each). Mode 2's semantic layer documents the certified tables and names the rest in that one line. Both modes can query every table.
 
 The column names are short codes on purpose, as in a real billing system. That is the missing context, not a trick.
 
@@ -125,7 +128,7 @@ The demo date is fixed in `config.yaml` (15 October 2026), so "last quarter" alw
 
 `make_demo_data.py` builds the workbook with a fixed random seed and checks the three sums to the riyal. All figures are illustrative, as on the slides.
 
-In Tab 1 the model receives the table names, column names, column types and three sample rows per table. In Tab 2 it receives the same, plus the three context sheets as text.
+In Tab 1 the model receives the table names, column names, column types and three sample rows per table. In Tab 2 it receives the semantic layer in their place: the tables the context sheets document, with their columns, types and meaning, and the other context sheets as text (Tarek's decision of 13 December 2026).
 
 ## Token and time counters
 

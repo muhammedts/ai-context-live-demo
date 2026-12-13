@@ -257,8 +257,10 @@ def _key(s) -> str:
 
 
 def build_semantic_text(ctx: dict[str, tuple[list[str], list[list]]], columns: dict[str, list[tuple[str, str]]]) -> str:
-    """The semantic layer: data tables and columns (real names and types) with their meaning from the
-    context sheets, then every other context sheet as a list of "first cell: other cells" lines."""
+    """The semantic layer: the data tables the context sheets document, with their columns (real names
+    and types) and meaning, then every other context sheet as a list of "first cell: other cells" lines.
+    A table the context sheets do not document is not expanded (when any table is documented): the
+    catalog names it (e.g. a "not certified for reporting" rule), as a real semantic layer would."""
     table_doc, column_doc, others = {}, {}, []
     for name, (header, rows) in ctx.items():
         keys = [_key(h) for h in header]
@@ -276,6 +278,8 @@ def build_semantic_text(ctx: dict[str, tuple[list[str], list[list]]], columns: d
     lines = []
     for table, cols in columns.items():
         doc = table_doc.get(table.lower())
+        if table_doc and doc is None:
+            continue   # not documented in the context sheets: named there (e.g. "not certified"), not expanded
         lines.append(f"TABLE {table}" + (f": {doc}" if doc else ""))
         for col, typ in cols:
             doc = column_doc.get((table.lower(), col.lower()))
