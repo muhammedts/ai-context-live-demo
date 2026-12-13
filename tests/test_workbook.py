@@ -472,17 +472,17 @@ def test_partly_blank_header_above_values_is_refused(tmp_path):
         load_workbook(p)
 
 
-def patch_cells(path: Path, cells: dict[str, str]) -> None:
-    """Replace whole <c> elements in sheet1 of an .xlsx (to store what openpyxl cannot write:
+def patch_cells(path: Path, cells: dict[str, str], part: str = "xl/worksheets/sheet1.xml") -> None:
+    """Replace whole <c> elements in one sheet of an .xlsx (to store what openpyxl cannot write:
     a real empty string, a formula with a saved result)."""
     src = zipfile.ZipFile(path)
     files = {i.filename: src.read(i.filename) for i in src.infolist()}
     src.close()
-    xml = files["xl/worksheets/sheet1.xml"].decode()
+    xml = files[part].decode()
     for ref, new in cells.items():
         xml, n = re.subn(rf'<c r="{ref}"[^>]*?(/>|>.*?</c>)', new, xml, count=1)
         assert n == 1, ref
-    files["xl/worksheets/sheet1.xml"] = xml.encode()
+    files[part] = xml.encode()
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as dst:
         for name, data in files.items():
             dst.writestr(name, data)
@@ -518,6 +518,76 @@ def test_formula_with_saved_result_keeps_the_result(tmp_path):
 def test_formula_without_saved_result_is_refused_with_its_cell(tmp_path):
     p = one_sheet(tmp_path / "uncached.xlsx", "Calc", [["N", "M"], [1, "=1+2"]])  # openpyxl saves no result
     with pytest.raises(ValueError, match=r"sheet 'Calc' cell B2: formula has no saved result; open the workbook in Excel and save it"):
+        load_workbook(p)
+
+
+def formula_cache_workbook(path: Path, d_cells: dict[str, str]) -> Path:
+    """Two sheets; the formula cells are on the SECOND sheet, 'Ledger Only' (so the loader
+    must find that sheet's own XML part). Column D rows 2-6 are replaced by ``d_cells``."""
+    wb = openpyxl.Workbook()
+    first = wb.active
+    first.title = "Other"
+    first.append(["X"])
+    first.append([1])
+    ws = wb.create_sheet("Ledger Only")
+    ws.append(["ID", "A", "B", "D"])
+    for i in range(2, 7):
+        ws.append([f"r{i}", 1, 2, "placeholder"])
+    wb.save(path)
+    patch_cells(path, d_cells, part="xl/worksheets/sheet2.xml")
+    return path
+
+
+# Controlled cached results: empty text as <v/> and as <v></v>, non-empty text, a number, zero.
+CACHED_D = {
+    "D2": '<c r="D2" t="str"><f>IF(TRUE,"","x")</f><v/></c>',
+    "D3": '<c r="D3" t="str"><f>IF(TRUE,"","x")</f><v></v></c>',
+    "D4": '<c r="D4" t="str"><f>"o"&amp;"k"</f><v>ok</v></c>',
+    "D5": '<c r="D5"><f>B5*6</f><v>12</v></c>',
+    "D6": '<c r="D6"><f>B6-2</f><v>0</v></c>',
+}
+
+
+def test_formula_with_saved_empty_text_loads_as_empty_text(tmp_path):
+    """Re-audit 2: a formula whose saved result is '' keeps '' (not refused, not NULL)."""
+    loaded = load_workbook(formula_cache_workbook(tmp_path / "cached_empty.xlsx", CACHED_D))
+    rows = loaded.con.execute('SELECT ID, D FROM "Ledger Only" ORDER BY ID').fetchall()
+    assert rows == [("r2", ""), ("r3", ""), ("r4", "ok"), ("r5", "12"), ("r6", "0")]
+    assert loaded.columns["Ledger Only"][3] == ("D", "VARCHAR")  # text and numbers mixed
+    assert loaded.con.execute('SELECT COUNT(*) FROM "Ledger Only" WHERE D IS NULL').fetchone()[0] == 0
+    assert "'r2' | 1 | 2 | ''" in loaded.schema_text
+
+
+def test_formula_with_saved_text_or_number_keeps_it(tmp_path):
+    cells = {"D2": CACHED_D["D4"].replace("D4", "D2"),
+             "D3": '<c r="D3" t="str"><f>"x"</f><v>x</v></c>',
+             "D4": '<c r="D4" t="str"><f>"y"</f><v>y</v></c>',
+             "D5": '<c r="D5" t="str"><f>"z"</f><v>z</v></c>',
+             "D6": '<c r="D6" t="str"><f>" sp "</f><v> sp </v></c>'}
+    loaded = load_workbook(formula_cache_workbook(tmp_path / "cached_text.xlsx", cells))
+    assert [r[0] for r in loaded.con.execute('SELECT D FROM "Ledger Only" ORDER BY ID').fetchall()] == [
+        "ok", "x", "y", "z", " sp "]
+    nums = {f"D{i}": f'<c r="D{i}"><f>B{i}*{i}</f><v>{2 * i}</v></c>' for i in range(2, 6)}
+    nums["D6"] = CACHED_D["D6"]
+    loaded = load_workbook(formula_cache_workbook(tmp_path / "cached_num.xlsx", nums))
+    assert loaded.columns["Ledger Only"][3] == ("D", "BIGINT")
+    assert [r[0] for r in loaded.con.execute('SELECT D FROM "Ledger Only" ORDER BY ID').fetchall()] == [
+        4, 6, 8, 10, 0]
+
+
+@pytest.mark.parametrize("missing", [
+    '<c r="D4" t="str"><f>IF(TRUE,"","x")</f></c>',  # text formula, no <v>
+    '<c r="D4"><f>B4*6</f></c>',                      # number formula, no <v>
+    '<c r="D4"><f>B4*6</f><v /></c>',                 # untyped empty <v>: how openpyxl writes an uncalculated formula
+    '<c r="D4" t="n"><f>B4*6</f><v></v></c>',         # empty <v> is not a number
+    '<c r="D4" t="b"><f>B4&gt;1</f><v/></c>',         # empty <v> is not a boolean
+])
+def test_formula_without_saved_result_is_refused_naming_its_cell(tmp_path, missing):
+    """Missing results are refused even with saved '' cells (D2, D3) beside them on the same sheet."""
+    cells = dict(CACHED_D, D4=missing)
+    p = formula_cache_workbook(tmp_path / "missing.xlsx", cells)
+    with pytest.raises(ValueError, match=r"sheet 'Ledger Only' cell D4: formula has no saved result; "
+                                         r"open the workbook in Excel and save it"):
         load_workbook(p)
 
 

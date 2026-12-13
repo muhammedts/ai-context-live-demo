@@ -612,3 +612,159 @@ PS> powershell -NoProfile -ExecutionPolicy Bypass -File tests\parent_hashes.ps1 
 Baseline content files: 21   Current content files: 21
 MATCH: every content file in the parent folder has the same size and SHA-256 as in baseline.txt
 ```
+
+## Fixes (re-audit 2)
+
+Codex second re-audit report (copied unchanged): `audit\step-1-reaudit-2.md`. Copy checked: same SHA-256 as the original (D13C309F…C196).
+
+| # | Finding | Decision | Reason |
+|---|---------|----------|--------|
+| 1 | Medium: a formula whose saved result is empty text (`t="str"`, `<v/>`) is refused as "no saved result" | ACCEPT | The saved result is a real value, and refusing it rejects a valid workbook. openpyxl returns None both for that cell and for a formula with no result, so the loader now reads the sheet's own XML to tell them apart. |
+
+**How the two cases are told apart.** I did not use "any `<v>` element present means a saved result", because openpyxl itself writes an uncalculated formula as `<c r="B2"><f>1+2</f><v /></c>`: an empty `<v>` with no type. With that rule, every workbook made by openpyxl or pandas with formulas would load its uncalculated formulas silently as `''`. The existing test `test_formula_without_saved_result_is_refused_with_its_cell` caught exactly that.
+
+The rule follows the Open XML cell types (see the Microsoft references in the report):
+
+- **Loads as `''`:** a formula cell with `t="str"` (a text result) and a present but empty `<v>` (`<v/>` or `<v></v>`).
+- **Refused, naming the cell:** a formula cell with no `<v>`, or with an empty `<v>` in a number, boolean or untyped cell. An empty `<v>` is not a valid number or boolean.
+- **Unchanged:** a formula with a non-empty saved result (text, number, zero) keeps it, as before.
+
+### Changes
+
+- `app\workbook.py`:
+  - New `formula_cells_with_saved_empty_text(path, sheet_title)`. It finds the sheet's XML part through `xl/workbook.xml` and its relationships, so it works on any sheet, not just the first. It streams the XML with `iterparse`.
+  - `read_sheet` calls it only when a formula cell reads as None, and at most once per sheet. A workbook without such cells, like the shipped one, never parses any XML. `load_workbook` takes 0.17 s, as before.
+  - Docstrings updated.
+- `tests\test_workbook.py`: `patch_cells` takes a `part` argument. New fixture `formula_cache_workbook`: two sheets, with the formula cells on the second one, `Ledger Only`, column D. 7 new tests (93 in all):
+  - `test_formula_with_saved_empty_text_loads_as_empty_text`:
+    - `<v/>` and `<v></v>` load as `''`, never NULL, with text `ok`, 12 and 0 beside them;
+    - the column is VARCHAR;
+    - the sample shows `''`.
+  - `test_formula_with_saved_text_or_number_keeps_it`:
+    - text, including `' sp '` with its spaces;
+    - numbers 4, 6, 8, 10, 0 as BIGINT.
+  - `test_formula_without_saved_result_is_refused_naming_its_cell`, 5 cases, each with saved `''` cells D2 and D3 above it on the same sheet. Each fails with `sheet 'Ledger Only' cell D4: formula has no saved result; open the workbook in Excel and save it`. The cases:
+    - `t="str"` with no `<v>`;
+    - number with no `<v>`;
+    - untyped `<v />` (openpyxl's own output);
+    - `t="n"` with an empty `<v>`;
+    - `t="b"` with an empty `<v>`.
+- The workbook generator, the data and the shipped schema text are unchanged. The shipped workbook has no formulas, and the exact schema check passes.
+
+### Checks after the fixes
+
+Workbook regenerated. It is byte-identical, and the sums are unchanged:
+
+```text
+PS> .\.venv\Scripts\python.exe data\make_demo_data.py
+wrote ...\live-demo\data\demo_data.xlsx (36,460 bytes) sha256=eb88413df4a1d8ea0369b51f886d852bd30cabd027d567f3eae54af37ea31fbf
+rows: {'INV_HDR': 400, 'CN_HDR': 74, 'RCPT': 385, 'CUST': 40, 'ctx_glossary': 7, 'ctx_columns': 18, 'ctx_rules': 5}
+last quarter (2026-07-01 to 2026-09-30): invoices 10,000,000  credit notes 800,000  receipts 7,600,000
+```
+
+Full suite (`.\.venv\Scripts\python.exe -m pytest tests -v -p no:cacheprovider`):
+
+```text
+tests/test_local_client.py::test_loopback_hosts_are_accepted[http://127.0.0.1:11434] PASSED [  1%]
+tests/test_local_client.py::test_loopback_hosts_are_accepted[http://localhost:11434] PASSED [  2%]
+tests/test_local_client.py::test_loopback_hosts_are_accepted[http://[::1]:11434] PASSED [  3%]
+tests/test_local_client.py::test_loopback_hosts_are_accepted[http://127.0.0.2:11434] PASSED [  4%]
+tests/test_local_client.py::test_non_loopback_hosts_are_refused[http://10.0.0.5:11434] PASSED [  5%]
+tests/test_local_client.py::test_non_loopback_hosts_are_refused[http://192.168.1.20:11434] PASSED [  6%]
+tests/test_local_client.py::test_non_loopback_hosts_are_refused[https://ollama.com] PASSED [  7%]
+tests/test_local_client.py::test_non_loopback_hosts_are_refused[http://127.0.0.1.example.com:11434] PASSED [  8%]
+tests/test_local_client.py::test_non_loopback_hosts_are_refused[http://0.0.0.0:11434] PASSED [  9%]
+tests/test_local_client.py::test_non_loopback_hosts_are_refused[http://:11434] PASSED [ 10%]
+tests/test_local_client.py::test_inherited_socks_proxy_is_ignored PASSED [ 11%]
+tests/test_local_client.py::test_missing_cache_counter_gives_unknown_prompt_speed PASSED [ 12%]
+tests/test_local_client.py::test_inherited_proxy_would_break_a_default_client PASSED [ 13%]
+tests/test_workbook.py::test_last_quarter_invoices_exactly_10m PASSED    [ 15%]
+tests/test_workbook.py::test_last_quarter_credit_notes_exactly_800k PASSED [ 16%]
+tests/test_workbook.py::test_last_quarter_receipts_exactly_7_6m PASSED   [ 17%]
+tests/test_workbook.py::test_net_invoiced_sales_is_9_2m PASSED           [ 18%]
+tests/test_workbook.py::test_amounts_are_whole_riyals_and_dates_are_dates PASSED [ 19%]
+tests/test_workbook.py::test_about_400_invoices_over_four_quarters PASSED [ 20%]
+tests/test_workbook.py::test_nothing_dated_after_demo_date PASSED        [ 21%]
+tests/test_workbook.py::test_keys_link_up PASSED                         [ 22%]
+tests/test_workbook.py::test_credit_notes_and_receipts_never_exceed_invoices PASSED [ 23%]
+tests/test_workbook.py::test_status_matches_payments PASSED              [ 24%]
+tests/test_workbook.py::test_last_quarter_has_credit_notes_against_earlier_invoices PASSED [ 25%]
+tests/test_workbook.py::test_no_ctx_sheet_becomes_a_table PASSED         [ 26%]
+tests/test_workbook.py::test_context_text_holds_every_ctx_sheet PASSED   [ 27%]
+tests/test_workbook.py::test_schema_text_contains_no_word_from_the_context_sheets PASSED [ 29%]
+tests/test_workbook.py::test_schema_text_contains_no_phrase_from_the_context_sheets PASSED [ 30%]
+tests/test_workbook.py::test_leak_check_catches_a_planted_leak[-- STS: payment status] PASSED [ 31%]
+tests/test_workbook.py::test_leak_check_catches_a_planted_leak[AMT_LC (SAR)] PASSED [ 32%]
+tests/test_workbook.py::test_leak_check_catches_a_planted_leak[Revenue] PASSED [ 33%]
+tests/test_workbook.py::test_leak_check_catches_a_planted_leak[net of credit notes] PASSED [ 34%]
+tests/test_workbook.py::test_schema_text_uses_only_identifiers_types_labels_and_shown_cells PASSED [ 35%]
+tests/test_workbook.py::test_whole_schema_text_equals_the_independently_built_one PASSED [ 36%]
+tests/test_workbook.py::test_shipped_codes_are_raw_codes PASSED          [ 37%]
+tests/test_workbook.py::test_codex_injection_is_caught PASSED            [ 38%]
+tests/test_workbook.py::test_schema_text_has_no_explanatory_word[revenue] PASSED [ 39%]
+tests/test_workbook.py::test_schema_text_has_no_explanatory_word[net] PASSED [ 40%]
+tests/test_workbook.py::test_schema_text_has_no_explanatory_word[sales] PASSED [ 41%]
+tests/test_workbook.py::test_schema_text_has_no_explanatory_word[credit] PASSED [ 43%]
+tests/test_workbook.py::test_schema_text_has_no_explanatory_word[cash] PASSED [ 44%]
+tests/test_workbook.py::test_schema_text_has_no_explanatory_word[riyal] PASSED [ 45%]
+tests/test_workbook.py::test_schema_text_has_no_explanatory_word[riyals] PASSED [ 46%]
+tests/test_workbook.py::test_schema_text_has_no_explanatory_word[sar] PASSED [ 47%]
+tests/test_workbook.py::test_schema_text_has_no_explanatory_word[quarter] PASSED [ 48%]
+tests/test_workbook.py::test_schema_text_has_no_explanatory_word[fiscal] PASSED [ 49%]
+tests/test_workbook.py::test_schema_text_has_no_explanatory_word[vat] PASSED [ 50%]
+tests/test_workbook.py::test_schema_text_has_no_explanatory_word[paid] PASSED [ 51%]
+tests/test_workbook.py::test_schema_text_has_no_explanatory_word[open] PASSED [ 52%]
+tests/test_workbook.py::test_schema_text_has_no_explanatory_word[returned] PASSED [ 53%]
+tests/test_workbook.py::test_schema_text_has_no_explanatory_word[price] PASSED [ 54%]
+tests/test_workbook.py::test_schema_text_has_no_explanatory_word[damaged] PASSED [ 55%]
+tests/test_workbook.py::test_schema_text_has_no_explanatory_word[enterprise] PASSED [ 56%]
+tests/test_workbook.py::test_schema_text_has_no_explanatory_word[government] PASSED [ 58%]
+tests/test_workbook.py::test_schema_text_has_no_explanatory_word[central] PASSED [ 59%]
+tests/test_workbook.py::test_schema_text_has_no_explanatory_word[invoice] PASSED [ 60%]
+tests/test_workbook.py::test_schema_text_has_no_explanatory_word[receipt] PASSED [ 61%]
+tests/test_workbook.py::test_schema_text_has_no_explanatory_word[customer] PASSED [ 62%]
+tests/test_workbook.py::test_schema_text_has_no_explanatory_word[amount] PASSED [ 63%]
+tests/test_workbook.py::test_schema_text_has_no_explanatory_word[status] PASSED [ 64%]
+tests/test_workbook.py::test_schema_text_has_no_explanatory_word[reason] PASSED [ 65%]
+tests/test_workbook.py::test_schema_text_has_no_explanatory_word[segment] PASSED [ 66%]
+tests/test_workbook.py::test_schema_text_has_no_explanatory_word[region] PASSED [ 67%]
+tests/test_workbook.py::test_schema_text_has_no_explanatory_word[currency] PASSED [ 68%]
+tests/test_workbook.py::test_sample_rows_are_the_first_rows_as_stored PASSED [ 69%]
+tests/test_workbook.py::test_generator_is_byte_identical_and_matches_the_shipped_workbook PASSED [ 70%]
+tests/test_workbook.py::test_loader_works_with_different_sheet_names PASSED [ 72%]
+tests/test_workbook.py::test_text_cells_stay_text_exactly PASSED         [ 73%]
+tests/test_workbook.py::test_numbers_dates_and_booleans_keep_their_types PASSED [ 74%]
+tests/test_workbook.py::test_sample_rows_render_the_stored_cells PASSED  [ 75%]
+tests/test_workbook.py::test_column_without_values_is_kept PASSED        [ 76%]
+tests/test_workbook.py::test_header_only_sheet_becomes_an_empty_table PASSED [ 77%]
+tests/test_workbook.py::test_mixed_column_becomes_text_without_losing_leading_zeros PASSED [ 78%]
+tests/test_workbook.py::test_catalog_matches_reported_columns PASSED     [ 79%]
+tests/test_workbook.py::test_blank_header_above_values_is_refused PASSED [ 80%]
+tests/test_workbook.py::test_repeated_header_is_refused_including_case_only[header0] PASSED [ 81%]
+tests/test_workbook.py::test_repeated_header_is_refused_including_case_only[header1] PASSED [ 82%]
+tests/test_workbook.py::test_repeated_header_is_refused_including_case_only[header2] PASSED [ 83%]
+tests/test_workbook.py::test_blank_row_1_above_data_is_refused_not_used_as_header PASSED [ 84%]
+tests/test_workbook.py::test_partly_blank_header_above_values_is_refused PASSED [ 86%]
+tests/test_workbook.py::test_stored_empty_text_stays_empty_text_not_null PASSED [ 87%]
+tests/test_workbook.py::test_formula_with_saved_result_keeps_the_result PASSED [ 88%]
+tests/test_workbook.py::test_formula_without_saved_result_is_refused_with_its_cell PASSED [ 89%]
+tests/test_workbook.py::test_formula_with_saved_empty_text_loads_as_empty_text PASSED [ 90%]
+tests/test_workbook.py::test_formula_with_saved_text_or_number_keeps_it PASSED [ 91%]
+tests/test_workbook.py::test_formula_without_saved_result_is_refused_naming_its_cell[<c r="D4" t="str"><f>IF(TRUE,"","x")</f></c>] PASSED [ 92%]
+tests/test_workbook.py::test_formula_without_saved_result_is_refused_naming_its_cell[<c r="D4"><f>B4*6</f></c>] PASSED [ 93%]
+tests/test_workbook.py::test_formula_without_saved_result_is_refused_naming_its_cell[<c r="D4"><f>B4*6</f><v /></c>] PASSED [ 94%]
+tests/test_workbook.py::test_formula_without_saved_result_is_refused_naming_its_cell[<c r="D4" t="n"><f>B4*6</f><v></v></c>] PASSED [ 95%]
+tests/test_workbook.py::test_formula_without_saved_result_is_refused_naming_its_cell[<c r="D4" t="b"><f>B4&gt;1</f><v/></c>] PASSED [ 96%]
+tests/test_workbook.py::test_trailing_spaces_in_the_last_cell_of_the_last_table_are_kept PASSED [ 97%]
+tests/test_workbook.py::test_loader_has_no_hard_coded_sheet_names PASSED [ 98%]
+tests/test_workbook.py::test_duckdb_is_locked_down PASSED                [100%]
+============================= 93 passed in 7.65s ==============================
+```
+
+Baseline:
+
+```text
+PS> powershell -NoProfile -ExecutionPolicy Bypass -File tests\parent_hashes.ps1 -Mode verify
+Baseline content files: 21   Current content files: 21
+MATCH: every content file in the parent folder has the same size and SHA-256 as in baseline.txt
+```

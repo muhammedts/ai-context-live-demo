@@ -20,6 +20,8 @@ Data sheets:
   guess: row 1 blank while the sheet holds data; a blank header above values;
   two headers that are the same SQL name (SQL names ignore letter case); a
   formula cell with no saved result (open the workbook in Excel and save it).
+  A formula whose saved result is empty text (t="str" with an empty <v> in the
+  sheet XML) loads as ''.
 - Fully blank rows below the header are ignored.
 
 Column type, from the stored cell values (blank cells ignored):
@@ -42,6 +44,9 @@ Usage:
 from __future__ import annotations
 
 import datetime as dt
+import posixpath
+import xml.etree.ElementTree as ET
+import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -138,20 +143,66 @@ def sql_literal(v) -> str:
     return render(v)
 
 
-def read_sheet(ws, ws_formulas) -> tuple[list[str], list[list]] | None:
+_NS_MAIN = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
+_NS_REL_ATTR = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id"
+_NS_PKG_REL = "{http://schemas.openxmlformats.org/package/2006/relationships}"
+
+
+def formula_cells_with_saved_empty_text(path: Path, sheet_title: str) -> set[str]:
+    """Cell references of the formula cells on one sheet whose saved result is empty text.
+
+    Read from the sheet's own XML. A formula cell stores its result in a <v>
+    element, and its type in the cell's ``t`` attribute. A text result is
+    ``t="str"``, so ``t="str"`` with a <v> that is present but empty (``<v/>`` or
+    ``<v></v>``, e.g. the result of ``IF(TRUE,"","x")``) is a saved empty text
+    result. Everything else that openpyxl reads as None has no saved result:
+    no <v> at all, or an empty <v> in a number, boolean or untyped cell, which is
+    not a value (openpyxl itself writes uncalculated formulas as ``<v />`` with no
+    type). openpyxl returns None for all of these, so only the XML tells them apart.
+    """
+    with zipfile.ZipFile(path) as z:
+        book = ET.fromstring(z.read("xl/workbook.xml"))
+        rels = ET.fromstring(z.read("xl/_rels/workbook.xml.rels"))
+        rel_id = next(s.get(_NS_REL_ATTR) for s in book.iter(f"{_NS_MAIN}sheet")
+                      if s.get("name") == sheet_title)
+        target = next(r.get("Target") for r in rels.iter(f"{_NS_PKG_REL}Relationship")
+                      if r.get("Id") == rel_id)
+        part = target.lstrip("/") if target.startswith("/") else posixpath.normpath("xl/" + target)
+        refs = set()
+        with z.open(part) as fh:
+            for _, el in ET.iterparse(fh):
+                if el.tag == f"{_NS_MAIN}c":
+                    v = el.find(f"{_NS_MAIN}v")
+                    if (el.get("t") == "str" and el.find(f"{_NS_MAIN}f") is not None
+                            and v is not None and not v.text):
+                        refs.add(el.get("r"))
+                    el.clear()
+        return refs
+
+
+def read_sheet(ws, ws_formulas, saved_results=None) -> tuple[list[str], list[list]] | None:
     """Header and rows of one worksheet as stored. None when the sheet has no cells.
 
     ``ws`` holds cached values (data_only=True); ``ws_formulas`` is the same sheet
-    with formulas, used only to tell a blank cell from a formula with no saved result.
+    with formulas, used only to tell a blank cell from a formula. For a formula
+    cell that openpyxl reads as None, ``saved_results()`` (called at most once,
+    and only when such a cell exists) gives the formula cells whose XML stores
+    empty text as their result: those load as ''. Any other such formula has no
+    saved result and the load is refused, naming the cell.
     """
     title = ws.title
-    rows = []
+    rows, stored = [], None
     for r_idx, row in enumerate(ws.iter_rows(min_row=1, max_row=ws.max_row, max_col=ws.max_column,
                                              values_only=True), start=1):
         row = list(row)
         for c_idx, v in enumerate(row, start=1):
             if v is None and ws_formulas.cell(row=r_idx, column=c_idx).data_type == "f":
                 ref = ws_formulas.cell(row=r_idx, column=c_idx).coordinate
+                if stored is None:
+                    stored = saved_results() if saved_results else set()
+                if ref in stored:
+                    row[c_idx - 1] = ""  # saved empty result
+                    continue
                 raise ValueError(f"sheet {title!r} cell {ref}: formula has no saved result; "
                                  "open the workbook in Excel and save it, then load it again")
         rows.append(row)
@@ -212,7 +263,8 @@ def load_workbook(path: str | Path = DEFAULT_WORKBOOK, lock: bool = True) -> Loa
     try:
         for ws in book.worksheets:  # workbook order
             name = ws.title
-            sheet = read_sheet(ws, book_formulas[name])
+            sheet = read_sheet(ws, book_formulas[name],
+                               lambda: formula_cells_with_saved_empty_text(path, name))
             if is_context_sheet(name):
                 context_sheets.append(name)
                 context_lines.append(f"### {name}")
