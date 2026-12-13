@@ -26,10 +26,13 @@ def check(path: str) -> tuple[bool, str]:
     cached_vals = [f["prompt_eval_cached_count"] for f in finals if "prompt_eval_cached_count" in f]
     cached = sum(cached_vals) if cached_vals else None
     fresh = [m["role"] for m in requests[0]["body"]["messages"]] == ["system", "user"]
+    new = inp - (cached or 0) + out
     ok = (inp, out, cached, len(finals), len(requests)) == (done["input"], done["output"], done["cached"],
                                                             done["steps"], done["steps"]) and fresh
+    if "new" in done:  # logs from 13 Dec 2026 on (semantic layer) also carry new tokens
+        ok = ok and done["new"] == new
     return ok, (f"raw sums in={inp} out={out} cached={cached} steps={len(finals)} | done in={done['input']} "
-                f"out={done['output']} cached={done['cached']} steps={done['steps']} | fresh start={fresh}")
+                f"out={done['output']} cached={done['cached']} new={done.get('new', '-')} (raw {new}) steps={done['steps']} | fresh start={fresh}")
 
 
 if __name__ == "__main__":

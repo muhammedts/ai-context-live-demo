@@ -15,7 +15,7 @@ code yourself. Report only. Be strict: this runs live in front of an audience.
 3. Check the step's "Done when" list and its audit checks in PLAN.md ("Build steps"), one by one.
 4. Always check the hard rules:
    - no hard-coded answers or token counts;
-   - identical setup in both tabs except the ctx_ sheets (same model, prompt template, tool,
+   - identical setup in both tabs except the data block: raw schema with sample rows in mode 1, the semantic layer built from the ctx_ sheets in its place in mode 2 (decision of 13 December 2026, Tarek) (same model, prompt template, tool,
      step limit and settings);
    - nothing tells the Tab 1 ("lost", "Data only") mode to be wrong or vague;
    - no internet at run time (Ollama and the page talk to 127.0.0.1 only);

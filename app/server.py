@@ -210,7 +210,7 @@ class Demo:
         self.wb.con.close()
 
     def system_prompt(self, mode: str) -> str:
-        return system_prompt(mode, self.wb.schema_text, self.cfg["demo_date"], self.wb.context_text)
+        return system_prompt(mode, self.wb.schema_text, self.cfg["demo_date"], self.wb.semantic_text)
 
     def request_body(self, messages: list[dict], with_tools: bool) -> dict:
         body = {
@@ -232,10 +232,12 @@ class Demo:
         cancel = cancel or CancelToken()
         log = RunLog(self.log_dir, mode)
         t0 = time.perf_counter()
-        totals = {"input": 0, "output": 0, "total": 0, "cached": None, "steps": 0, "seconds": 0.0}
+        totals = {"input": 0, "output": 0, "total": 0, "cached": None, "new": 0, "steps": 0, "seconds": 0.0}
 
         def tick() -> dict:
             totals["total"] = totals["input"] + totals["output"]
+            # new tokens: input tokens Ollama had to process (not served from its prompt cache) + output
+            totals["new"] = totals["input"] - (totals["cached"] or 0) + totals["output"]
             totals["seconds"] = round(time.perf_counter() - t0, 2)
             return dict(totals)
 

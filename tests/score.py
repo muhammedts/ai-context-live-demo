@@ -323,7 +323,8 @@ def check_period(t: str) -> list[str]:
 SUB = r"(?:minus|less|subtract\w*|deduct\w*|net of|after\s+(?:removing|deducting|subtracting)|\s-\s)"
 CREDIT = r"credit[\s-]*notes?"
 CALC_ORDER = re.compile(r"\binvoic\w*\b.{0,80}?" + SUB + r".{0,50}?\b" + CREDIT + r"\b")
-CALC_FROM = re.compile(r"\b" + CREDIT + r"\b.{0,40}?\b(?:subtracted|deducted|removed|taken)\b.{0,15}?\bfrom\b.{0,25}?\binvoic")
+CALC_FROM = re.compile(r"\b" + CREDIT + r"\b.{0,40}?\b(?:subtracted|deducted|removed|taken)\b.{0,15}?\bfrom\b.{0,25}?\binvoic"
+                       r"|\b(?:subtracting|deducting|removing)\b.{0,25}?\b" + CREDIT + r"\b.{0,50}?\bfrom\b.{0,25}?\binvoic")
 CALC_NUMBERS = re.compile(
     r"10(?:\.0)?\s*(?:m|mn|million)\b\s*(?:-|minus|less)\s*(?:sar\s*)?0?\.8\s*(?:m|mn|million)\b"
     r"|10,000,000\s*(?:-|minus|less)\s*(?:sar\s*)?800,000\b"
@@ -363,6 +364,88 @@ def score(answer: str) -> dict:
     f, p, c = check_figure(t), check_period(t), check_calculation(t)
     return {"figure": not f, "period": not p, "calculation": not c, "passed": not (f or p or c),
             "reasons": f + p + c}
+
+
+# ------------------------------------------------------------------ the two other preset questions
+# Same strictness and the same period rules (added with the semantic layer, 13 December 2026).
+# The expected values are test-side facts of the generated workbook (data\make_demo_data.py).
+
+CASH_VALUE = 7_600_000
+CASH_BASE = re.compile(r"\b(?:receipts?|received|collect\w*|cash|payments? received|bank)\b")
+REVENUE_BASE = re.compile(r"\b(?:invoic\w*|credit[\s-]*notes?|revenue|sales)\b")
+
+
+def score_cash(answer: str) -> dict:
+    """"How much cash did we collect last quarter?": SAR 7.6M, receipts by value date, Q3 2026.
+    Fails on any other money figure, and when invoices, credit notes or revenue are part of the
+    calculation (unless clearly excluded: "not revenue", "excluding invoices")."""
+    t = normalize(answer)
+    f, c = [], []
+    money = [a for a in amounts(t) if a[0] >= 100_000]
+    hits = [a for a in money if a[0] == CASH_VALUE]
+    if not hits:
+        f.append("figure: SAR 7.6M is not stated")
+    elif any(NOT_ACTUAL.search(t[max(0, s - 45):e + 30]) for _, s, e in hits):
+        f.append("figure: 7.6M is labelled as a forecast/target/estimate")
+    others = {a[0] for a in money} - {CASH_VALUE}
+    if others:
+        f.append("figure: competing figure(s) " + ", ".join(f"{v:,}" for v in sorted(others)))
+    if not CASH_BASE.search(t):
+        c.append("calculation: receipts / cash collected is not named as the source")
+    for m in REVENUE_BASE.finditer(t):
+        before = t[max(0, m.start() - 40):m.start()]
+        if ADDED_BEFORE.search(before) or not (EXCLUDED_BEFORE.search(before)
+                                                or EXCLUDED_AFTER.search(t[m.end():m.end() + 40])):
+            c.append(f"calculation: uses {m.group(0)!r}, which is not cash collected")
+            break
+    p = check_period(t)
+    return {"figure": not f, "period": not p, "calculation": not c, "passed": not (f or p or c), "reasons": f + p + c}
+
+
+SEGMENTS = {  # revenue (invoices minus credit notes) per segment in Q3 2026, and the words that name it
+    "smb": (4_250_459, re.compile(r"\bsmb\b|\bsmall (?:and|&) medium")),
+    "ent": (3_996_681, re.compile(r"\bent\b|\benterprise")),
+    "gov": (952_860, re.compile(r"\bgov\b|\bgovernment")),
+}
+TOP_SEGMENT = "smb"
+_ROUND = {4_250_459: {4_250_459, 4_300_000, 4_200_000, 4_250_000}, 3_996_681: {3_996_681, 4_000_000},
+          952_860: {952_860, 1_000_000, 950_000, 900_000}}
+
+
+def score_segment(answer: str) -> dict:
+    """"Which customer segment brought the most revenue last quarter?": SMB, about SAR 4.3M
+    (4,250,459, revenue = invoices minus credit notes per segment), Q3 2026. Every money figure
+    must be one segment's revenue (exact or rounded); the answer must name SMB as the top segment
+    and must not name another segment first."""
+    t = normalize(answer)
+    f, c = [], []
+    named = sorted((m.start(), k) for k, (_, rx) in SEGMENTS.items() for m in rx.finditer(t))
+    if not named:
+        f.append("figure: no segment is named")
+    elif named[0][1] != TOP_SEGMENT:
+        f.append(f"figure: names {named[0][1].upper()} first, not SMB, as the top segment")
+    money = [a for a in amounts(t) if a[0] >= 100_000]
+    allowed = set().union(*_ROUND.values())
+    wrong = sorted({v for v, _, _ in money if v not in allowed})
+    if wrong:
+        f.append("figure: figure(s) that are no segment's revenue: " + ", ".join(f"{v:,}" for v in wrong))
+    if not any(v in _ROUND[SEGMENTS[TOP_SEGMENT][0]] for v, _, _ in money):
+        f.append("figure: SMB's revenue (SAR 4.3M) is not stated")
+    if not (any(CALC_ORDER.search(s) or CALC_FROM.search(s) for s in sentences(t))):
+        c.append("calculation: invoices minus credit notes is not stated")
+    for m in WRONG_BASE.finditer(t):
+        before = t[max(0, m.start() - 40):m.start()]
+        if ADDED_BEFORE.search(before) or not (EXCLUDED_BEFORE.search(before)
+                                                or EXCLUDED_AFTER.search(t[m.end():m.end() + 40])):
+            c.append(f"calculation: uses {m.group(0)!r}, which is not revenue")
+            break
+    p = check_period(t)
+    return {"figure": not f, "period": not p, "calculation": not c, "passed": not (f or p or c), "reasons": f + p + c}
+
+
+SCORERS = {"What was our revenue last quarter?": score,
+           "How much cash did we collect last quarter?": score_cash,
+           "Which customer segment brought the most revenue last quarter?": score_segment}
 
 
 if __name__ == "__main__":

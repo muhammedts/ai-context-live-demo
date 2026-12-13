@@ -824,3 +824,66 @@ alone, year-month only, no year): 26 new tests, 171 scorer tests in all.
 Re-score: the 20-run table gives context 10 of 10 pass, data only 0 of 10 (unchanged). Every log with a
 final answer: context 30 of 35, data only 0 of 31; the context failures are the same four pre-shipping
 tuning runs plus one step 5 recording of the cash question, which the revenue scorer is not meant for.
+
+## Semantic layer (13 December 2026, Tarek's decision)
+
+Tarek asked for mode 2 to be cheaper, faster and correct (the glossary appended to the raw schema
+made mode 2 longer and slower than mode 1). Decision card: "Semantic layer replaces raw schema".
+
+### What changed
+
+| File | Change |
+| --- | --- |
+| `data\make_demo_data.py`, `data\demo_data.xlsx` | Context sheets are now `ctx_metrics` (measure, definition), `ctx_tables` (table, what one row is), `ctx_columns` (table, column, meaning with unit and codes), `ctx_rules` (calendar quarters, SAR, official sources). Data sheets, seed and the three last-quarter sums are unchanged; the generator is still deterministic. No figure, no sample value, no query in any ctx_ sheet. |
+| `app\workbook.py` | New `semantic_text`, built generically from the workbook: every real data table and column with its real type, annotated from any ctx_ sheet whose header has TABLE_NAME (+ COLUMN_NAME); other ctx_ sheets as short lists. A described column that is not in the data is left out. |
+| `app\prompts.py` | One template; its DATA TABLES block holds the raw schema with sample rows in mode 1 and the semantic layer in mode 2. Nothing else differs (the separate context block is gone). |
+| `app\server.py`, `app\ask.py`, `web\app.js`, `web\styles.css`, `tests\check_run_logs.py` | New tokens = input − cached + output, in every tokens/done event, the stats line ("N new (not from cache)"), the Compare cards ("new tokens") and the log check. Total tokens unchanged. `app.ask --ollama-host`. |
+| `PLAN.md`, `CLAUDE.md`, `AGENTS.md`, `PROMPT_CLAUDE_CODE.md`, `PROMPT_CODEX.md`, `README.md` | The fairness rule: "Same model, settings, question, tools, step limit and workbook data. Mode 1 receives the raw schema with sample rows; mode 2 receives the semantic layer built from the ctx_ sheets in its place. Nothing is hard-coded and every number comes from the model's own SQL." Decision recorded. |
+| `tests\test_loop.py` | The two system prompts and the two raw requests differ only by the data block: `context == lost.replace(schema_text, semantic_text)`; model, options, tools and messages identical. |
+| `tests\test_workbook.py` | Semantic layer lists every real column with its type; has no sample row, no quoted literal, no number of 3+ digits and no data cell value; is built only from the workbook (fixture workbook). The mode 1 leak tests are unchanged. |
+| `tests\score.py`, `tests\test_score_other.py` | Scorers for the cash question (SAR 7.6M, receipts by value date, Q3 2026) and the segment question (SMB, SAR 4.3M = 4,250,459, invoices minus credit notes per segment), same period rules and strictness. Revenue scorer also accepts "subtracting credit notes from invoices". |
+| `tests\step2_runs.py`, `tests\summarize_runs.py` | `--question`, `--ollama-host`, New column; summary per question and mode. |
+
+Mode 2 prompt measured by Ollama (system + question + tool): 1,195 tokens, against mode 1's 1,229.
+
+### Measured (20 + 12 live runs, tray Ollama 11434, `qwen3.5:4b`, settings unchanged)
+
+```powershell
+.\.venv\Scripts\python.exe -B tests\step2_runs.py --pairs 10 --out audit\semantic-runs-revenue.md
+.\.venv\Scripts\python.exe -B tests\step2_runs.py --pairs 3 --question cash --question segment --out audit\semantic-runs-cash-segment.md
+.\.venv\Scripts\python.exe -B tests\summarize_runs.py audit\semantic-runs-revenue.md audit\semantic-runs-cash-segment.md
+```
+
+| Question | Mode | Correct | Median total tokens | Median new tokens | Median seconds | Median steps |
+|---|---|---|---|---|---|---|
+| revenue | 2 Data + semantic layer | 10 of 10 | 2,841 | 391 | 41.9 | 2 |
+| revenue | 1 Data only | 0 of 10 | 2,961 | 511 | 54.3 | 2 |
+| cash | 2 Data + semantic layer | 3 of 3 | 2,726 | 272 | 29.2 | 2 |
+| cash | 1 Data only | 0 of 3 | 2,739 | 285 | 30.0 | 2 |
+| segment | 2 Data + semantic layer | 0 of 3 | 2,976 | 520 | 49.2 | 2 |
+| segment | 1 Data only | 0 of 3 | 3,079 | 623 | 54.6 | 2 |
+
+All 32 run logs pass `tests\check_run_logs.py` (input, output, cached and new tokens recomputed
+from Ollama's raw replies; fresh conversation each run). Mode 2 is cheaper and faster than mode 1
+on every question, as measured; nothing was tuned toward mode 1 failing.
+
+### What did not work (kept as evidence)
+
+- **Segment question.** The 4B model writes a single company-wide total next to each segment
+  (scalar subqueries not filtered by segment), in both modes. Three wordings of the per-group
+  metric did not change that. Adding a `ctx_joins` sheet (join paths) and a grain rule, as the
+  coordinator suggested, did not fix it either, and it made the revenue answer state invented
+  operands (1.8M credit notes, 11M invoices) after the right SQL result, so mode 2 failed 5 of 5:
+  [audit/semantic-runs-revenue-with-joins-attempt.md](semantic-runs-revenue-with-joins-attempt.md).
+  The joins sheet and grain rule were removed again. Proposal: replace the segment preset with a
+  question the semantic layer answers in one plain query (decision for Tarek).
+- Runs at temperature 0 with a fixed seed repeat almost word for word; the differences between runs
+  come from Ollama's prompt cache (what the previous run left), which also moves new tokens and time.
+
+### Page check (Edge, headless, internet blocked) on the restarted 8765 app
+
+`.\.venv\Scripts\python.exe -B tests\browser_check.py --browser edge`: no overflow at 1920 or 1280 in
+any state; 0 non-local requests (the internet probe was blocked); page numbers equal the server log
+for both modes; the stats line shows "2,684 input · 277 output · 2,961 total tokens · 511 new (not
+from cache) · 2 steps · 66.5 s" (mode 1). Screens and report: `audit\step-4-screens\edge-*`.
+Full suite: `424 passed`.

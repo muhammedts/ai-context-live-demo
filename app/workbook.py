@@ -34,7 +34,13 @@ Outputs:
 - ``schema_text`` (both tabs): table names, column names, column types and the
   first three rows of each table, exactly as stored. No descriptions. Sample
   text values are quoted SQL-style ('PD'), blank cells are NULL.
-- ``context_text`` (Tab 2 only): every ctx_ sheet, printed as a table.
+- ``context_text``: every ctx_ sheet, printed as a table (shown in the page's workbook view).
+- ``semantic_text`` (Tab 2, in place of ``schema_text``; Tarek's decision of 13 December 2026):
+  the semantic layer. Every data table with its real columns and types, annotated from the
+  context sheets, then the other context sheets as short lists. A context sheet whose header has
+  TABLE_NAME and COLUMN_NAME describes columns; one with TABLE_NAME and no COLUMN_NAME describes
+  tables. A described column or table that is not in the data is left out, so the text is always
+  true to the workbook. No sample rows and no cell values from the data sheets.
 
 Usage:
     from app.workbook import load_workbook
@@ -72,6 +78,7 @@ class LoadedWorkbook:
     context_sheets: list[str]
     schema_text: str
     context_text: str
+    semantic_text: str = ""
     columns: dict[str, list[tuple[str, str]]] = field(default_factory=dict)  # table -> [(column, type)]
     skipped_sheets: list[str] = field(default_factory=list)  # sheets with no cells at all
 
@@ -245,6 +252,44 @@ def _join_blocks(lines: list[str]) -> str:
     return "\n".join(lines) + "\n" if lines else ""
 
 
+def _key(s) -> str:
+    return render(s).strip().lower()
+
+
+def build_semantic_text(ctx: dict[str, tuple[list[str], list[list]]], columns: dict[str, list[tuple[str, str]]]) -> str:
+    """The semantic layer: data tables and columns (real names and types) with their meaning from the
+    context sheets, then every other context sheet as a list of "first cell: other cells" lines."""
+    table_doc, column_doc, others = {}, {}, []
+    for name, (header, rows) in ctx.items():
+        keys = [_key(h) for h in header]
+        if "table_name" in keys and "column_name" in keys:
+            ti, ci = keys.index("table_name"), keys.index("column_name")
+            rest = [i for i in range(len(header)) if i not in (ti, ci)]
+            for r in rows:
+                column_doc[(_key(r[ti]), _key(r[ci]))] = "; ".join(render(r[i]) for i in rest if render(r[i]).strip())
+        elif "table_name" in keys:
+            ti = keys.index("table_name")
+            for r in rows:
+                table_doc[_key(r[ti])] = "; ".join(render(v) for i, v in enumerate(r) if i != ti and render(v).strip())
+        else:
+            others.append((name, rows))
+    lines = []
+    for table, cols in columns.items():
+        doc = table_doc.get(table.lower())
+        lines.append(f"TABLE {table}" + (f": {doc}" if doc else ""))
+        for col, typ in cols:
+            doc = column_doc.get((table.lower(), col.lower()))
+            lines.append(f"- {col} {typ}" + (f": {doc}" if doc else ""))
+    for name, rows in others:
+        lines.append("")
+        lines.append(name[len(CTX_PREFIX):].replace("_", " ").upper())
+        for r in rows:
+            cells = [render(v) for v in r if v is not None and render(v).strip()]
+            if cells:
+                lines.append("- " + (f"{cells[0]}: " + "; ".join(cells[1:]) if len(cells) > 1 else cells[0]))
+    return _join_blocks(lines)
+
+
 def load_workbook(path: str | Path = DEFAULT_WORKBOOK, lock: bool = True) -> LoadedWorkbook:
     """Load the workbook into a fresh in-memory DuckDB.
 
@@ -258,7 +303,7 @@ def load_workbook(path: str | Path = DEFAULT_WORKBOOK, lock: bool = True) -> Loa
     book_formulas = openpyxl.load_workbook(path, data_only=False)  # formulas, for the check only
     con = duckdb.connect(":memory:")
     tables, context_sheets, skipped, columns = [], [], [], {}
-    schema_lines, context_lines = [], []
+    schema_lines, context_lines, ctx_sheets = [], [], {}
 
     try:
         for ws in book.worksheets:  # workbook order
@@ -270,6 +315,7 @@ def load_workbook(path: str | Path = DEFAULT_WORKBOOK, lock: bool = True) -> Loa
                 context_lines.append(f"### {name}")
                 if sheet:
                     context_lines += _pipe_table(*sheet)
+                    ctx_sheets[name] = sheet
                 context_lines.append("")
                 continue
             if sheet is None:
@@ -315,6 +361,7 @@ def load_workbook(path: str | Path = DEFAULT_WORKBOOK, lock: bool = True) -> Loa
         context_sheets=context_sheets,
         schema_text=_join_blocks(schema_lines),
         context_text=_join_blocks(context_lines),
+        semantic_text=build_semantic_text(ctx_sheets, columns),
         columns=columns,
         skipped_sheets=skipped,
     )
@@ -332,3 +379,5 @@ if __name__ == "__main__":
     print(wb.schema_text)
     print("=== context_text ===")
     print(wb.context_text)
+    print("=== semantic_text ===")
+    print(wb.semantic_text)

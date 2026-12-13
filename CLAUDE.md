@@ -6,7 +6,7 @@ PLAN.md wins; fix this file.
 
 ## Hard rules (verbatim from PLAN.md's Claude Code prompt, `PROMPT_CLAUDE_CODE.md`)
 
-- Never hard-code an answer, a number or a token count. Both tabs use the same model, tools, step limit and settings. The only difference is the ctx_ sheets.
+- Never hard-code an answer, a number or a token count. Same model, settings, question, tools, step limit and workbook data. Mode 1 receives the raw schema with sample rows; mode 2 receives the semantic layer built from the ctx_ sheets in its place. Nothing is hard-coded and every number comes from the model's own SQL. (Decision of 13 December 2026, Tarek: the semantic layer replaces the raw schema in mode 2, so mode 2 can be cheaper, faster and correct.)
 - Never tell the model to be wrong or vague in Tab 1. What Tab 1 answers is an observation, not a target. Tokens, steps and time are observations too.
 - Every run starts a fresh conversation.
 - No internet at run time: no CDN links, no web fonts, no remote calls except localhost.
@@ -22,7 +22,7 @@ Credential Manager. Every change outside `live-demo\` is listed in `audit\change
   and a loopback base URL (`app.server.require_loopback`). The app binds to `127.0.0.1` only.
   The page makes same-origin requests only.
 - **Shared prompt.** `app\prompts.py` has one template and one tool definition for both modes.
-  The context mode appends the ctx_ sheet text and nothing else. The tool description may carry
+  Mode 2 gets the semantic layer (`semantic_text`, built by `app\workbook.py` from the ctx_ sheets and the real table and column names and types) in place of the raw schema with sample rows, and nothing else differs (`tests\test_loop.py` proves it). The tool description may carry
   SQL dialect help with placeholder names only, never business meaning or workbook column names
   (`tests\test_loop.py` guards this).
 - **Never print or store secrets.** GitHub credentials live in Git Credential Manager only.

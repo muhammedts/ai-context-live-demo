@@ -10,7 +10,7 @@ The page also shows how many tokens each answer took. That is the live proof for
 
 Three rules keep the demo honest:
 
-- The model, the question, the data and the tools are identical in both tabs. Only the context sheets differ, and every run starts a fresh conversation.
+- Same model, settings, question, tools, step limit and workbook data. Mode 1 receives the raw schema with sample rows; mode 2 receives the semantic layer built from the ctx_ sheets in its place. Nothing is hard-coded and every number comes from the model's own SQL. Every run starts a fresh conversation. (Decision of 13 December 2026, Tarek: the semantic layer replaces the raw schema in mode 2, so mode 2 can be cheaper, faster and correct.)
 - Nothing is hard-coded. The model writes its own queries and its own answer.
 - Everything runs on the laptop, with no internet, so the venue network cannot break it.
 
@@ -91,7 +91,7 @@ All files live in `D:\Cowork\RC_events\Modern Data Platforms Building an AI-Read
 | `PLAN.md` | This plan, for Claude Code and Codex to read |
 | `config.yaml` | Model name, step limit, demo date, port |
 | `app\server.py` | Routes, the question loop, token totals |
-| `app\workbook.py` | Loads the Excel file, builds the schema text and the context text |
+| `app\workbook.py` | Loads the Excel file, builds the schema text (mode 1), the semantic layer (mode 2) and the context text (the page's workbook view) |
 | `app\prompts.py` | The two system prompts |
 | `web\index.html`, `web\style.css`, `web\app.js` | The page |
 | `web\assets\` | `graduate.png`, `graduate_happy.png`, Royal Cyber logo |
@@ -114,7 +114,8 @@ The sample workbook reproduces slide 12, so the live numbers match the deck.
 | `CN_HDR` | Data | Credit notes and returns: `CN_NO`, `INV_NO`, `DOC_DT`, `AMT_LC`, `RSN_CD` | SAR 0.8M |
 | `RCPT` | Data | Bank receipts: `RCPT_NO`, `INV_NO`, `VAL_DT`, `AMT_LC` | SAR 7.6M |
 | `CUST` | Data | Customers: `CUST_ID`, `NM`, `SEG`, `RGN` |  |
-| `ctx_glossary` | Context | Business terms. Revenue = invoices minus credit notes, by document date. Cash collected is a different measure. |  |
+| `ctx_metrics` | Context | Measures: revenue (net invoiced sales) = invoices minus credit notes, each by its own document date; revenue per customer attribute; gross invoiced sales; cash collected = receipts by value date |  |
+| `ctx_tables` | Context | One row per data table: what it holds and its grain |  |
 | `ctx_columns` | Context | One row per table and column: plain meaning, unit, allowed codes |  |
 | `ctx_rules` | Context | Fiscal quarters, currency, which table is the official source for which measure |  |
 
@@ -170,7 +171,7 @@ After each step:
 When I say "audit N is in", read audit\step-N-audit.md. Fix every finding, add a "Fixes" section to step-N-build.md, and stop again.
 
 Hard rules:
-- Never hard-code an answer, a number or a token count. Both tabs use the same model, tools, step limit and settings. The only difference is the ctx_ sheets.
+- Never hard-code an answer, a number or a token count. Same model, settings, question, tools, step limit and workbook data. Mode 1 receives the raw schema with sample rows; mode 2 receives the semantic layer built from the ctx_ sheets in its place. Nothing is hard-coded and every number comes from the model's own SQL.
 - Never tell the model to be wrong or vague in Tab 1. What Tab 1 answers is an observation, not a target. Tokens, steps and time are observations too.
 - Every run starts a fresh conversation.
 - No internet at run time: no CDN links, no web fonts, no remote calls except localhost.
@@ -192,7 +193,7 @@ For each audit:
 1. Read audit\step-N-build.md, then read the code itself. Do not trust the build notes.
 2. Run the commands and tests yourself and compare with the claimed output.
 3. Check the step's "Done when" list and its audit checks, one by one.
-4. Always check the hard rules: no hard-coded answers or token counts, identical setup in both tabs except the ctx_ sheets, no internet at run time, read-only SQL inside the SQL boundary, a fresh conversation per run, nothing changed outside live-demo\ (compare the parent folder with audit\baseline.txt).
+4. Always check the hard rules: no hard-coded answers or token counts, identical setup in both tabs except the data block (raw schema with sample rows in mode 1, the semantic layer from the ctx_ sheets in mode 2), no internet at run time, read-only SQL inside the SQL boundary, a fresh conversation per run, nothing changed outside live-demo\ (compare the parent folder with audit\baseline.txt).
 5. Write audit\step-N-audit.md: first line PASS or FAIL, then a table of findings (severity, file and line, what is wrong, how to fix), then what you ran and what you could not verify.
 
 Do not fix the code yourself. Report only. Be strict: this runs live in front of an audience.
@@ -220,7 +221,7 @@ Audit step 0. Check that the model named in config.yaml is the one Ollama actual
 
 ### Step 1: Workbook and loader
 
-- Build: `data\make_demo_data.py`, `data\demo_data.xlsx` and `app\workbook.py`. The loader puts every data sheet into DuckDB and returns two texts: the schema text and the context text.
+- Build: `data\make_demo_data.py`, `data\demo_data.xlsx` and `app\workbook.py`. The loader puts every data sheet into DuckDB and returns the schema text (mode 1), the context text, and (since 13 December 2026) the semantic layer for mode 2: every real table and column with its type, annotated from the ctx_ sheets, then the metrics and rules, with no sample rows and no figures.
 - Done when: tests prove the last-quarter sums are exactly 10,000,000, 800,000 and 7,600,000, that no `ctx_` sheet becomes a table, and that the schema text contains no word from the context sheets.
 
 ```text
@@ -233,7 +234,7 @@ Audit step 1. Recompute the three sums yourself with your own SQL. Confirm the g
 - Done when: in 10 of 10 runs the context mode states SAR 9.2M as net invoiced sales, names July to September 2026, and shows invoices minus credit notes. The lost mode finishes within 6 steps in 10 of 10 runs, and its answers are recorded as they come out, right or wrong. A test proves the two requests differ only by the context text. Every SQL boundary rule has a test. A table of answers, scores, steps and tokens for all 20 runs is in the build notes.
 
 ```text
-Audit step 2. Diff the two system prompts: the only difference allowed is the context text. Capture the two raw requests sent to Ollama and confirm that model, temperature, seed, step limit, tool and workbook data are identical, and that each run starts with no earlier messages. Check every rule under "SQL boundary" in PLAN.md, then try to break it: INSERT, DROP, ATTACH, COPY, INSTALL, LOAD, SET, two statements in one call, reading a file from disk, a network read, a query that returns 1 million rows, a query that never ends. Run tests\score.py against a correct answer, a wrong figure, a missing period and a missing calculation. Confirm nothing pushes the lost mode toward a wrong or vague answer. Check that token totals equal the sum of the raw Ollama fields, by logging the raw replies. Run both modes 5 times yourself and report the answers.
+Audit step 2. Diff the two system prompts: the only difference allowed is the data block (mode 1: raw schema with sample rows; mode 2: the semantic layer built from the ctx_ sheets in its place). Capture the two raw requests sent to Ollama and confirm that model, temperature, seed, step limit, tool and workbook data are identical, and that each run starts with no earlier messages. Check every rule under "SQL boundary" in PLAN.md, then try to break it: INSERT, DROP, ATTACH, COPY, INSTALL, LOAD, SET, two statements in one call, reading a file from disk, a network read, a query that returns 1 million rows, a query that never ends. Run tests\score.py against a correct answer, a wrong figure, a missing period and a missing calculation. Confirm nothing pushes the lost mode toward a wrong or vague answer. Check that token totals equal the sum of the raw Ollama fields, by logging the raw replies. Run both modes 5 times yourself and report the answers.
 ```
 
 ### Step 3: Streaming API

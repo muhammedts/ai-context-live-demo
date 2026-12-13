@@ -120,7 +120,7 @@ def test_no_ctx_sheet_becomes_a_table(wb):
     names = openpyxl.load_workbook(WORKBOOK, read_only=True).sheetnames
     expected_tables = [n for n in names if not is_context_sheet(n)]
     assert wb.tables == expected_tables == ["INV_HDR", "CN_HDR", "RCPT", "CUST"]
-    assert wb.context_sheets == ["ctx_glossary", "ctx_columns", "ctx_rules"]
+    assert wb.context_sheets == ["ctx_metrics", "ctx_tables", "ctx_columns", "ctx_rules"]
     in_db = {r[0] for r in wb.con.execute("SELECT table_name FROM information_schema.tables").fetchall()}
     assert in_db == set(expected_tables)
     assert not any(t.lower().startswith("ctx_") for t in in_db)
@@ -129,7 +129,7 @@ def test_no_ctx_sheet_becomes_a_table(wb):
 def test_context_text_holds_every_ctx_sheet(wb):
     for name in wb.context_sheets:
         assert f"### {name}" in wb.context_text
-    assert "Net invoiced sales" in wb.context_text
+    assert "net invoiced sales" in wb.context_text
     assert "### " not in wb.schema_text
 
 
@@ -602,7 +602,7 @@ def test_trailing_spaces_in_the_last_cell_of_the_last_table_are_kept(tmp_path):
 
 def test_loader_has_no_hard_coded_sheet_names():
     src = (ROOT / "app" / "workbook.py").read_text(encoding="utf-8")
-    for name in ["INV_HDR", "CN_HDR", "RCPT", "CUST", "ctx_glossary", "ctx_columns", "ctx_rules", "AMT_LC"]:
+    for name in ["INV_HDR", "CN_HDR", "RCPT", "CUST", "ctx_metrics", "ctx_tables", "ctx_columns", "ctx_rules", "AMT_LC"]:
         assert name not in src.split('"""', 2)[2], f"{name} is named in workbook.py code"
 
 
@@ -613,3 +613,50 @@ def test_duckdb_is_locked_down(wb):
         wb.con.execute("SELECT * FROM read_csv('config.yaml')")
     with pytest.raises(duckdb.Error):
         wb.con.execute("SET enable_external_access = true")
+
+
+# ---------------------------------------------------------------- the semantic layer (mode 2, 13 Dec 2026)
+
+def test_semantic_layer_lists_every_real_table_and_column_with_its_type(wb):
+    for table, cols in wb.columns.items():
+        assert f"TABLE {table}" in wb.semantic_text
+        block = wb.semantic_text.split(f"TABLE {table}", 1)[1].split("\nTABLE ", 1)[0].split("\n\n", 1)[0]
+        for col, typ in cols:
+            assert f"\n- {col} {typ}" in block, (table, col)
+
+
+def test_semantic_layer_has_no_sample_row_no_data_value_and_no_figure(wb):
+    text = wb.semantic_text
+    assert "SAMPLE ROWS" not in text and not re.search(r"'[A-Z0-9]", text)   # no quoted SQL literal
+    assert not re.search(r"\d{3,}", text)                  # no amounts, no document numbers, no dates
+    for table in wb.tables:                                 # no value from any data cell longer than a code
+        for row in wb.con.sql(f'SELECT * FROM "{table}"').fetchall():
+            for v in row:
+                if isinstance(v, str) and len(v) > 3:
+                    assert v not in text, (table, v)
+
+
+def test_semantic_layer_is_built_only_from_the_workbook(tmp_path):
+    """Built only from the workbook: a described column that is not in the data is left out,
+    an undocumented column is listed with its type, other ctx_ sheets become short lists."""
+    p = tmp_path / "w.xlsx"
+    book = openpyxl.Workbook()
+    ws = book.active
+    ws.title = "Sales"
+    ws.append(["Day", "Amount", "Extra"])
+    ws.append([datetime(2026, 1, 2), 5, "x"])
+    cols = book.create_sheet("ctx_cols")
+    cols.append(["TABLE_NAME", "COLUMN_NAME", "MEANING"])
+    cols.append(["Sales", "Amount", "sold, euros"])
+    cols.append(["Sales", "Ghost", "not in the data"])
+    tabs = book.create_sheet("ctx_tabs")
+    tabs.append(["TABLE_NAME", "DESCRIPTION"])
+    tabs.append(["Sales", "one row per sale"])
+    rules = book.create_sheet("ctx_house_rules")
+    rules.append(["RULE"])
+    rules.append(["Weeks start on Sunday."])
+    book.save(p)
+    loaded = load_workbook(p)
+    assert loaded.semantic_text == ("TABLE Sales: one row per sale\n- Day DATE\n- Amount BIGINT: sold, euros\n"
+                                    "- Extra VARCHAR\n\nHOUSE RULES\n- Weeks start on Sunday.\n")
+    assert "Ghost" not in loaded.semantic_text and "euros" not in loaded.schema_text

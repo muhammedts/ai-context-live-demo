@@ -3,7 +3,8 @@
 The workbook reproduces slide 12. All figures are illustrative.
 - Data sheets (short coded column names, as in a real billing system):
   INV_HDR, CN_HDR, RCPT, CUST
-- Context sheets (name starts with ctx_): ctx_glossary, ctx_columns, ctx_rules
+- Context sheets (name starts with ctx_), the semantic layer: ctx_metrics, ctx_tables,
+  ctx_columns, ctx_rules
 
 For the last quarter before the demo date (July to September 2026) the generator
 guarantees, to the riyal:
@@ -205,64 +206,60 @@ def set_status(invoices: list[dict], credit_notes: list[dict], receipts: list[di
 
 
 # ---------------------------------------------------------------- context sheets
+# The semantic layer (Tarek's decision of 13 December 2026): mode 2 gets these sheets, joined with
+# the loader's real table and column names and types, in place of the raw schema and sample rows.
+# Business meaning only: no figure, no sample value, no query.
 
-GLOSSARY = [
-    ("TERM", "DEFINITION"),
-    ("Revenue",
-     "Net invoiced sales: the total of invoices (INV_HDR.AMT_LC) in the period by invoice document date "
-     "(INV_HDR.DOC_DT), minus the total of credit notes (CN_HDR.AMT_LC) in the period by the credit note's own "
-     "document date (CN_HDR.DOC_DT). When someone asks for revenue without saying more, they mean net invoiced sales."),
-    ("Net invoiced sales", "Same as revenue: invoices minus credit notes, each by its own document date."),
-    ("Gross invoiced sales", "Total of invoices by document date before credit notes. It is not revenue."),
-    ("Credit note",
-     "A document that reduces an earlier invoice because of a return, a price adjustment, damaged goods or a "
-     "quantity dispute. Its amount is stored as a positive number and is subtracted. It counts in the period of "
-     "its own document date, even when the original invoice is from an earlier period."),
-    ("Cash collected",
-     "Money received from customers: total of RCPT.AMT_LC by value date (RCPT.VAL_DT). It is a different measure "
-     "from revenue and must never be reported as revenue."),
-    ("Last quarter", "The most recent complete fiscal quarter before today's date."),
-    ("Invoice status",
-     "Payment state of an invoice on today's date. Every status is a valid billed invoice, so status never removes "
-     "an invoice from revenue."),
+TABLES = [
+    ("TABLE_NAME", "DESCRIPTION"),
+    ("INV_HDR", "Invoices, one row per invoice"),
+    ("CN_HDR", "Credit notes, one row per credit note; each reduces one earlier invoice"),
+    ("RCPT", "Bank receipts, one row per payment received"),
+    ("CUST", "Customers, one row per customer"),
 ]
 
 COLUMNS = [
-    ("TABLE_NAME", "COLUMN_NAME", "MEANING", "UNIT", "ALLOWED_VALUES"),
-    ("INV_HDR", "INV_NO", "Invoice number", "", ""),
-    ("INV_HDR", "CUST_ID", "Customer who was billed; links to CUST.CUST_ID", "", ""),
-    ("INV_HDR", "DOC_DT", "Invoice document date; decides the period for revenue", "date", ""),
-    ("INV_HDR", "AMT_LC", "Invoice amount in local currency, before credit notes", "SAR", ""),
-    ("INV_HDR", "STS", "Payment status on today's date", "",
-     "PD = paid in full; PT = partly paid; OP = open, nothing paid yet"),
-    ("CN_HDR", "CN_NO", "Credit note number", "", ""),
-    ("CN_HDR", "INV_NO", "Invoice that the credit note reduces; links to INV_HDR.INV_NO", "", ""),
-    ("CN_HDR", "DOC_DT", "Credit note document date; decides the period", "date", ""),
-    ("CN_HDR", "AMT_LC", "Credit note amount, stored positive, to be subtracted", "SAR", ""),
-    ("CN_HDR", "RSN_CD", "Reason for the credit note", "",
-     "RT = goods returned; PA = price adjustment; DM = damaged goods; QD = quantity dispute"),
-    ("RCPT", "RCPT_NO", "Bank receipt number", "", ""),
-    ("RCPT", "INV_NO", "Invoice that the receipt pays; links to INV_HDR.INV_NO", "", ""),
-    ("RCPT", "VAL_DT", "Value date: the day the money reached the bank", "date", ""),
-    ("RCPT", "AMT_LC", "Amount received", "SAR", ""),
-    ("CUST", "CUST_ID", "Customer code", "", ""),
-    ("CUST", "NM", "Customer name", "", ""),
-    ("CUST", "SEG", "Customer segment", "",
-     "ENT = enterprise; SMB = small and medium business; GOV = government"),
-    ("CUST", "RGN", "Sales region", "",
-     "CEN = Central; WST = Western; EST = Eastern; NTH = Northern; STH = Southern"),
+    ("TABLE_NAME", "COLUMN_NAME", "MEANING"),
+    ("INV_HDR", "INV_NO", "invoice number"),
+    ("INV_HDR", "CUST_ID", "billed customer, = CUST.CUST_ID"),
+    ("INV_HDR", "DOC_DT", "invoice date; decides the period of an invoice"),
+    ("INV_HDR", "AMT_LC", "invoice amount, SAR, before credit notes"),
+    ("INV_HDR", "STS", "payment status today: PD paid, PT partly paid, OP open (all are billed invoices)"),
+    ("CN_HDR", "CN_NO", "credit note number"),
+    ("CN_HDR", "INV_NO", "invoice it reduces, = INV_HDR.INV_NO"),
+    ("CN_HDR", "DOC_DT", "credit note date; decides the period of a credit note"),
+    ("CN_HDR", "AMT_LC", "credit note amount, SAR, stored positive, to subtract"),
+    ("CN_HDR", "RSN_CD", "reason: RT returned, PA price adjustment, DM damaged, QD quantity dispute"),
+    ("RCPT", "RCPT_NO", "receipt number"),
+    ("RCPT", "INV_NO", "invoice it pays, = INV_HDR.INV_NO"),
+    ("RCPT", "VAL_DT", "value date, the day the money reached the bank; decides the period of a receipt"),
+    ("RCPT", "AMT_LC", "amount received, SAR"),
+    ("CUST", "CUST_ID", "customer code"),
+    ("CUST", "NM", "customer name"),
+    ("CUST", "SEG", "segment: ENT enterprise, SMB small and medium business, GOV government"),
+    ("CUST", "RGN", "region: CEN Central, WST Western, EST Eastern, NTH Northern, STH Southern"),
+]
+
+METRICS = [
+    ("METRIC", "DEFINITION"),
+    ("Revenue (net invoiced sales)",
+     "sum of INV_HDR.AMT_LC with INV_HDR.DOC_DT in the period, minus sum of CN_HDR.AMT_LC with CN_HDR.DOC_DT in "
+     "the period (each by its own date, even if the invoice is older). \"Revenue\" alone means this. Invoice status "
+     "never removes an invoice."),
+    ("Revenue by customer, segment or region",
+     "for each group, the revenue of that group only: invoices of the group's customers (INV_HDR joined to CUST "
+     "on CUST_ID) minus credit notes on those customers' invoices (CN_HDR joined to INV_HDR on INV_NO, then to "
+     "CUST), both in the period. Each sum must be filtered to the group, so the groups add up to total revenue."),
+    ("Gross invoiced sales", "invoices only, before credit notes; not revenue"),
+    ("Cash collected", "sum of RCPT.AMT_LC with RCPT.VAL_DT in the period; never revenue"),
 ]
 
 RULES = [
-    ("RULE_ID", "RULE"),
-    ("R1", "The fiscal year is the calendar year: Q1 is January to March, Q2 April to June, Q3 July to September, "
-           "Q4 October to December."),
-    ("R2", "All amounts (AMT_LC) are in Saudi riyals (SAR), whole riyals, excluding VAT."),
-    ("R3", "Official source for revenue: INV_HDR minus CN_HDR. Official source for cash collected: RCPT. "
-           "Never use RCPT to report revenue."),
-    ("R4", "Periods are decided by document date for invoices and credit notes, and by value date for receipts."),
-    ("R5", "Report revenue as net invoiced sales in SAR millions with one decimal (for example SAR 4.5M), and state "
-           "the period and how it was calculated."),
+    ("RULE",),
+    ("Quarters are calendar quarters: Q1 Jan-Mar, Q2 Apr-Jun, Q3 Jul-Sep, Q4 Oct-Dec. \"Last quarter\" is the most "
+     "recent complete quarter before today.",),
+    ("Amounts are whole Saudi riyals (SAR), excluding VAT. Report money in SAR millions with one decimal.",),
+    ("Official sources: revenue from INV_HDR and CN_HDR; cash from RCPT.",),
 ]
 
 
@@ -296,7 +293,8 @@ def build() -> tuple[dict[str, list[tuple]], dict[str, int]]:
         "CN_HDR": table(["CN_NO", "INV_NO", "DOC_DT", "AMT_LC", "RSN_CD"], credit_notes),
         "RCPT": table(["RCPT_NO", "INV_NO", "VAL_DT", "AMT_LC"], receipts),
         "CUST": table(["CUST_ID", "NM", "SEG", "RGN"], customers),
-        "ctx_glossary": GLOSSARY,
+        "ctx_metrics": METRICS,
+        "ctx_tables": TABLES,
         "ctx_columns": COLUMNS,
         "ctx_rules": RULES,
     }

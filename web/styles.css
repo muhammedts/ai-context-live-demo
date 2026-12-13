@@ -341,7 +341,7 @@ kbd {
 .card__answer { font-size: clamp(16px, 1.15vw, 22px); line-height: 1.45; white-space: pre-line; overflow-wrap: anywhere; }
 .card__answer--clamped { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
 .card__more { align-self: flex-start; min-height: clamp(24px, 3vh, 32px); padding: 0; border: 0; background: transparent; color: var(--accent-text); font-size: clamp(14px, 0.9vw, 17px); font-weight: 600; text-decoration: underline; }
-.card__nums { margin-top: auto; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.card__nums { margin-top: auto; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 12px; }
 .num-block { display: flex; flex-direction: column; }
 .num-block__value { font-size: clamp(24px, 1.9vw, 36px); font-weight: 600; line-height: 1.1; }
 .num-block__label { color: var(--muted); font-size: var(--fs-small); }

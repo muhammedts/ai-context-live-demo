@@ -16,7 +16,7 @@ For each audit:
 1. Read audit\step-N-build.md, then read the code itself. Do not trust the build notes.
 2. Run the commands and tests yourself and compare with the claimed output.
 3. Check the step's "Done when" list and its audit checks, one by one.
-4. Always check the hard rules: no hard-coded answers or token counts, identical setup in both tabs except the ctx_ sheets, no internet at run time, read-only SQL inside the SQL boundary, a fresh conversation per run, nothing changed outside live-demo\ (compare the parent folder with the newest audit\baseline-YYYY-MM-DD.txt, else audit\baseline.txt).
+4. Always check the hard rules: no hard-coded answers or token counts, identical setup in both tabs except the data block (raw schema with sample rows in mode 1, the semantic layer from the ctx_ sheets in mode 2), no internet at run time, read-only SQL inside the SQL boundary, a fresh conversation per run, nothing changed outside live-demo\ (compare the parent folder with the newest audit\baseline-YYYY-MM-DD.txt, else audit\baseline.txt).
 5. Write audit\step-N-audit.md: first line PASS or FAIL, then a table of findings (severity, file and line, what is wrong, how to fix), then what you ran and what you could not verify.
 
 Do not fix the code yourself. Report only. Be strict: this runs live in front of an audience.
@@ -39,7 +39,7 @@ Audit step 1. Recompute the three sums yourself with your own SQL. Confirm the g
 ### Step 2: Question loop and token totals
 
 ```text
-Audit step 2. Diff the two system prompts: the only difference allowed is the context text. Capture the two raw requests sent to Ollama and confirm that model, temperature, seed, step limit, tool and workbook data are identical, and that each run starts with no earlier messages. Check every rule under "SQL boundary" in PLAN.md, then try to break it: INSERT, DROP, ATTACH, COPY, INSTALL, LOAD, SET, two statements in one call, reading a file from disk, a network read, a query that returns 1 million rows, a query that never ends. Run tests\score.py against a correct answer, a wrong figure, a missing period and a missing calculation. Confirm nothing pushes the lost mode toward a wrong or vague answer. Check that token totals equal the sum of the raw Ollama fields, by logging the raw replies. Run both modes 5 times yourself and report the answers.
+Audit step 2. Diff the two system prompts: the only difference allowed is the data block (mode 1: raw schema with sample rows; mode 2: the semantic layer built from the ctx_ sheets in its place). Capture the two raw requests sent to Ollama and confirm that model, temperature, seed, step limit, tool and workbook data are identical, and that each run starts with no earlier messages. Check every rule under "SQL boundary" in PLAN.md, then try to break it: INSERT, DROP, ATTACH, COPY, INSTALL, LOAD, SET, two statements in one call, reading a file from disk, a network read, a query that returns 1 million rows, a query that never ends. Run tests\score.py against a correct answer, a wrong figure, a missing period and a missing calculation. Confirm nothing pushes the lost mode toward a wrong or vague answer. Check that token totals equal the sum of the raw Ollama fields, by logging the raw replies. Run both modes 5 times yourself and report the answers.
 ```
 
 ### Step 3: Streaming API

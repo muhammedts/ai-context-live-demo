@@ -1,9 +1,11 @@
 """The system prompts of the two tabs, and the run_sql tool definition.
 
-There is ONE template. Tab 1 ("lost") gets the template filled with the demo
-date and the schema text. Tab 2 ("context") gets exactly the same text with the
-context text appended in a delimited block at the end. Nothing else differs:
-the same instructions, the same tool, the same settings (PLAN.md hard rules).
+There is ONE template, and its DATA TABLES block is the only part that differs.
+Tab 1 ("lost") gets the raw schema there: tables, columns, types and three
+sample rows. Tab 2 ("context") gets the semantic layer there instead, built by
+the loader from the ctx_ sheets and the real table and column names and types
+(Tarek's decision of 13 December 2026). The instructions, the tool and the
+settings are the same (PLAN.md hard rules).
 
 The wording asks both tabs for the same thing: write the exact dates of the
 period first, get every figure from run_sql, then answer in one sentence with the
@@ -32,10 +34,6 @@ DATA TABLES
 {schema_text}
 When you have the result, give your final answer in one sentence: the figure, the period it covers, and how you calculated it. If you had to assume anything, add one short sentence saying what."""
 
-CONTEXT_BLOCK = """
-
-BUSINESS CONTEXT (from the workbook's context sheets)
-{context_text}END OF BUSINESS CONTEXT"""
 
 RUN_SQL_TOOL = {
     "type": "function",
@@ -68,11 +66,10 @@ def long_date(demo_date: str) -> str:
     return f"{days[d.weekday()]} {d.day} {months[d.month - 1]} {d.year}"
 
 
-def system_prompt(mode: str, schema_text: str, demo_date: str, context_text: str) -> str:
-    """The system prompt for one tab. ``context_text`` is used only in context mode."""
+def system_prompt(mode: str, schema_text: str, demo_date: str, semantic_text: str) -> str:
+    """The system prompt for one tab: the raw schema in "lost" mode, the semantic layer in its
+    place in "context" mode. Everything else is the same text."""
     if mode not in MODES:
         raise ValueError(f"mode must be one of {MODES}, not {mode!r}")
-    text = SYSTEM_TEMPLATE.format(long_date=long_date(demo_date), demo_date=demo_date, schema_text=schema_text)
-    if mode == "context":
-        text += CONTEXT_BLOCK.format(context_text=context_text)
-    return text
+    data = semantic_text if mode == "context" else schema_text
+    return SYSTEM_TEMPLATE.format(long_date=long_date(demo_date), demo_date=demo_date, schema_text=data)
