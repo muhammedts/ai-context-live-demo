@@ -266,7 +266,7 @@ I created `live-demo\audit\codex\` as a plain folder. What I found about the den
 
 ## Fixes (after audit 1: FAIL)
 
-Codex's report was copied unchanged from `C:\Users\MuhammedSoudi\AppData\Local\Temp\RC-live-demo-audits\step-1-audit.md` to `audit\step-1-audit.md` (same SHA-256).
+Codex's report was copied unchanged from `C:\Users\MuhammedSoudi\AppData\Local\Temp\RC-live-demo-audits\step-1-audit.md` to `audit\step-1-audit.md` (now `audit\archive\step-1-audit.md`) (same SHA-256).
 
 ### Decisions on the findings
 
@@ -440,7 +440,7 @@ MATCH: every content file in the parent folder has the same size and SHA-256 as 
 
 ## Fixes (re-audit 1)
 
-Codex re-audit report (copied unchanged): `audit\step-1-reaudit.md`. Copy checked: same SHA-256 as the original in `RC-live-demo-audits\`.
+Codex re-audit report (copied unchanged): `audit\archive\step-1-reaudit.md`. Copy checked: same SHA-256 as the original in `RC-live-demo-audits\`.
 
 | # | Finding | Decision | Reason |
 |---|---------|----------|--------|
@@ -615,7 +615,7 @@ MATCH: every content file in the parent folder has the same size and SHA-256 as 
 
 ## Fixes (re-audit 2)
 
-Codex second re-audit report (copied unchanged): `audit\step-1-reaudit-2.md`. Copy checked: same SHA-256 as the original (D13C309F…C196).
+Codex second re-audit report (copied unchanged): `audit\archive\step-1-reaudit-2.md`. Copy checked: same SHA-256 as the original (D13C309F…C196).
 
 | # | Finding | Decision | Reason |
 |---|---------|----------|--------|

@@ -41,7 +41,6 @@ powershell -ExecutionPolicy Bypass -File tests\parent_hashes.ps1 -Mode verify
 .\.venv\Scripts\python.exe -B tests\check_run_logs.py runs\*.jsonl
 .\.venv\Scripts\python.exe -B tests\score.py "an answer to score"
 powershell -ExecutionPolicy Bypass -File tests\net_check.ps1     # run the suite (or -Command "...") and attribute every outbound connection by process (-Preflight: only check it can observe; exit 3 = cannot observe here, a verification gap)
-powershell -ExecutionPolicy Bypass -File tests\net_watch.ps1 -Out <csv> -Stop <file>   # log outbound connections
 ```
 
 Model runs need Ollama on `127.0.0.1:11434` with `qwen3.5:4b`; a warm mode 2 answer takes 58–104 s

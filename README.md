@@ -73,7 +73,7 @@ mode 1 answers 684,508 for October 2025 to March 2026). Mode 1 still answers
 17,115,692 or similar for revenue (invoices plus receipts, 15 July to 14 October).
 
 Earlier measurements (glossary appended to the raw schema, before 13 December afternoon):
-`audit\step-2-runs.md` (mode 2 4,708 tokens, median 93 s) and `audit\step-2-runs-before-speedup.md`.
+`audit\step-2-runs.md` (mode 2 4,708 tokens, median 93 s) and `audit\archive\step-2-runs-before-speedup.md`.
 
 ## Requirements
 
