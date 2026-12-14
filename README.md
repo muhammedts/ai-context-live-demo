@@ -104,6 +104,7 @@ All figures in the workbook are illustrative; they describe no real company.
 | You see | Do this |
 | --- | --- |
 | "Port 11435 is also in use…" in the console window | Double-click **Stop AI Demo**, then **Start AI Demo** again |
+| "Port 8765 is used by a leftover demo app from this folder" | An app started by hand or by a check. Press Enter to stop it and continue (any other program on the port is never stopped: close it yourself) |
 | Header stays on "Model loading" for more than 5 minutes | Read the console window; the warm-up prints each mode's time. Press R meanwhile |
 | "Replay N of 6" in the header, or the console's "N of 6 recordings on the server" with N below 6 | The workbook, model, settings or prompt changed since the recording, or the page could not download them. Reload the page first. To re-record: ask each config question once in each mode with live answers ready, check the answers, then pin them: `.\.venv\Scripts\python.exe -B -m app.replay pin` |
 | "Replay: refresh failed" | The browser still holds all 6 recordings from before; R works. The app stopped answering a refresh |

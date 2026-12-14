@@ -105,6 +105,21 @@ function Get-Proc([int]$id) {
     if ($g) { return [pscustomobject]@{ ProcessId = $g.Id; Name = "$($g.ProcessName).exe"; ExecutablePath = $g.Path; ParentProcessId = 0 } }
     return $null
 }
+function Test-LeftoverDemoApp($proc) {
+    # True only when the process is verifiably this folder's own app: a python.exe whose command line runs
+    # "-m app.server" and whose program or command line is inside this folder (e.g. an app left running
+    # by hand or by a check). Without a readable command line it is not verifiable: false.
+    if (-not $proc -or -not ($proc.Name -ieq 'python.exe' -or $proc.Name -ieq 'pythonw.exe')) { return $false }
+    $cmd = "$($proc.CommandLine)"
+    if ($cmd -notmatch '(^|\s)-m\s+app\.server(\s|$)') { return $false }
+    $inRoot = ("$($proc.ExecutablePath)" -like "$Root\*") -or ($cmd -like "*$Root\*")
+    if (-not $inRoot -and $proc.ProcessId) {
+        # .venv\Scripts\python.exe is a launcher that starts the base python; check the launcher too
+        $par = Get-Proc $proc.ParentProcessId
+        $inRoot = $par -and ("$($par.ExecutablePath)" -like "$Root\*") -and ("$($par.CommandLine)" -match '-m\s+app\.server')
+    }
+    return [bool]$inRoot
+}
 function Get-ListenLine([string]$log, [int]$port) {
     # Ollama logs 'Listening on 127.0.0.1:<port>' once it holds the port
     if ($log -and (Test-Path $log)) { return [bool](Select-String -Path $log -SimpleMatch "Listening on 127.0.0.1:$port" -Quiet) }
@@ -200,7 +215,7 @@ if (-not $serving) {
         $answer = 'no'
         if ($byApp -and $StopTrayOllama -eq 'yes') { $answer = 'yes' }
         elseif ($byApp -and $StopTrayOllama -eq 'ask' -and -not ([Console]::IsInputRedirected -or -not [Environment]::UserInteractive)) {
-            $reply = Read-Host "  Close the tray Ollama and use port $port? Otherwise the demo uses port $DemoOllamaPort and the tray stays. [y/N]"
+            $reply = Read-Host "  Close the tray Ollama so the demo uses port $($port)? If not, the demo uses port $($DemoOllamaPort) and the tray stays. [y/N]"
             if ($reply -match '^(y|yes)$') { $answer = 'yes' }
         }
         if ($answer -eq 'yes') {
@@ -293,6 +308,20 @@ if ($appListener) {
         Write-Step "App: the demo's app (pid $($prevApp.pid)) uses another Ollama or mode; restarting it."
         & taskkill.exe /PID $prevApp.pid /T /F | Out-Null
         for ($i = 0; $i -lt 40 -and (Get-Listener $AppPort); $i++) { Start-Sleep -Milliseconds 250 }
+        $appListener = $null
+    } elseif (Test-LeftoverDemoApp $appProc) {
+        # This folder's own app.server, started by hand or by a check, not by run_demo: offer to stop it.
+        Write-Step "App: port $AppPort is used by a leftover demo app from this folder (pid $($appProc.ProcessId)), not started by run_demo."
+        $stopIt = $true
+        if (-not ([Console]::IsInputRedirected -or -not [Environment]::UserInteractive)) {
+            $reply = Read-Host "  Stop the leftover demo app and continue? [Y/n]"
+            if ($reply -match '^(n|no)$') { $stopIt = $false }
+        }
+        if (-not $stopIt) { Stop-WithError "Port $AppPort is still used by the leftover demo app (pid $($appProc.ProcessId)). Close it, then run again." }
+        & taskkill.exe /PID $appProc.ProcessId /T /F | Out-Null
+        for ($i = 0; $i -lt 40 -and (Get-Listener $AppPort); $i++) { Start-Sleep -Milliseconds 250 }
+        if (Get-Listener $AppPort) { Stop-WithError "Port $AppPort is still in use after stopping the leftover demo app." }
+        Write-Step "  Stopped the leftover demo app (pid $($appProc.ProcessId))."
         $appListener = $null
     } else {
         $name = if ($appProc) { "$($appProc.Name) (pid $($appProc.ProcessId))" } else { "an unknown program ($($appListener.Source))" }
