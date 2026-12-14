@@ -55,6 +55,8 @@ powershell -ExecutionPolicy Bypass -File tests\parent_hashes.ps1 -Mode verify   
 .\.venv\Scripts\python.exe -B tests\check_run_logs.py runs\*.jsonl        # token sums vs raw Ollama fields
 .\.venv\Scripts\python.exe -B tests\browser_check.py --browser edge       # page check (also: chrome)
 powershell -ExecutionPolicy Bypass -File tests\net_check.ps1               # suite + outbound connections by process
+run_demo.bat                                                              # one-click start (run_demo.bat -Stop stops it)
+powershell -ExecutionPolicy Bypass -File make_shortcuts.ps1               # Start/Stop AI Demo icons in this folder
 ```
 
 `parent_hashes.ps1 -Mode verify` compares with the **newest** `audit\baseline-YYYY-MM-DD.txt`

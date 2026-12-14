@@ -14,10 +14,103 @@ The same small open-source model runs on the presenter's laptop and answers the 
 Everything else is identical: model, prompt template, tool, step limit, settings, workbook data. Mode 1 receives the raw schema with sample rows; mode 2 receives the semantic layer built from the ctx_ sheets in its place (Tarek's decision of 13 December 2026). Nothing is hard-coded and every number comes from the model's own SQL. The model
 queries the workbook with read-only SQL. The page looks like any AI chat tool: a mode switch in
 the header (keys 1 and 2, Alt+1/Alt+2 while typing), each query in a "Ran N queries" block, the
-answer as it streams, a stats line (input, output and total tokens, new tokens, steps, seconds), a Compare
-panel and a read-only Data view of every sheet. A "step" is one model call; a query is one SQL run.
+answer as it streams, a stats line (input, output and total tokens, steps, seconds), a Compare
+panel (with the period and tables of each run's own SQL), a read-only Data view of every sheet and a
+Prompt view of each mode's exact system prompt. A "step" is one model call; a query is one SQL run.
 
 All figures in the workbook are illustrative; they describe no real company.
+
+## How to use it (on the day)
+
+### What you need
+
+- **The laptop:** this one, on power, with Edge or Chrome.
+- **Ollama:** installed, with the model pulled once while you have internet: `ollama pull qwen3.5:4b`.
+- **This folder:** with its Python environment `.venv` (see "Set up and run" below for a new machine).
+- **No internet needed:** the demo makes no remote calls, so Wi-Fi may stay on or off.
+
+### First time only
+
+1. Open PowerShell in this folder.
+2. Run `powershell -ExecutionPolicy Bypass -File make_shortcuts.ps1`.
+3. This creates two icons in the folder:
+   - **Start AI Demo**: a blue square with a play mark.
+   - **Stop AI Demo**: a blue square with a stop mark.
+4. Pin them to the taskbar or copy them to the desktop if you like.
+5. Run the script again whenever the folder moves.
+
+### Start (about 10 to 15 minutes before you are on)
+
+1. Double-click **Start AI Demo**. A console window starts everything and opens the page.
+2. If the Ollama tray app is running, the window asks: `Close the tray Ollama and use port 11434? [y/N]`.
+   - Press Enter (no) to leave the tray running. The demo then uses its own Ollama on port 11435.
+   - Either way, the demo's Ollama runs with cloud features off. The window prints the proof.
+3. Wait for the page header:
+
+   | Header | Meaning | When (measured on this laptop) |
+   | --- | --- | --- |
+   | Model loading | The page and recorded runs (R) work; live answers are not ready yet | Page ready in about 15 to 30 s |
+   | Model ready | Live answers are ready | About 3 to 4 minutes from cold (the warm-up processes both modes' prompts) |
+   | Model offline | Ollama is not answering | Start again, or press R for recorded runs |
+   | Model replay only | Cloud-off could not be proven, so live answers are off | Press R for recorded runs; read the console window |
+
+4. Press **F11** for full screen. The console window prints `PAGE READY` and `LIVE ANSWERS READY` with
+   their times, then closes after 15 seconds.
+
+### On stage
+
+- **Choose the mode:**
+  - Press **1** for Data only or **2** for Data + Context.
+  - While typing, use **Alt+1** / **Alt+2** instead.
+  - You can also click the switch in the header.
+- **Ask a question:**
+  - Type the question and press **Enter**. No questions are suggested on screen.
+  - Typing any letter jumps into the question box.
+  - **Arrow Up** in an empty box brings back the last question, so asking the same thing in mode 2 is two keys.
+- **Read each answer:**
+  - "Ran N queries" opens each query: its SQL, the result, and the period and tables it used.
+  - The stats line shows tokens, steps and seconds.
+- **The buttons in the header:**
+  - **Compare** shows both modes side by side: the answer, "Period in its SQL", "Tables read", total tokens, steps and seconds.
+  - **Data** shows every sheet of the workbook, read-only.
+  - **Prompt** shows the exact system prompt each mode received, side by side.
+  - **Escape** closes whichever of these is open.
+- **If an answer takes too long:**
+  - After **120 seconds** a banner says "Taking longer than usual · press R to play the recorded run".
+  - Press **R**. The live answer is cancelled and a recorded real run of the same question in the same mode plays at its real speed, labelled **Recorded run**.
+  - If your wording matches no recording, a list of that mode's recorded questions appears; click one.
+  - Say it is a recording from this laptop.
+- **Only one answer runs at a time.** Asking during an answer shows "An answer is still running".
+
+### Stop
+
+- Double-click **Stop AI Demo**. It stops only the Ollama and the app that Start started.
+- The tray Ollama is never touched. If you closed it at start, reopen it from the Start menu.
+
+### When something is off
+
+| You see | Do this |
+| --- | --- |
+| "Port 11435 is also in use…" in the console window | Double-click **Stop AI Demo**, then **Start AI Demo** again |
+| Header stays on "Model loading" for more than 5 minutes | Read the console window; the warm-up prints each mode's time. Press R meanwhile |
+| "Replay ready: N of 6 recordings" with N below 6 | The workbook, model, settings or prompt changed since the recording. Re-record: ask each config question once in each mode with live answers ready |
+| First live answer much slower than the rest | The model was cold or the question was not the warmed one. Only the first question of `config.yaml` is pre-warmed per mode (`audit\cache-probe.md`) |
+| The page shows "settings not loaded … retrying" | The app is not answering; check its window or start again |
+| Anything else | `runs\run_demo-<time>.txt` has every step with its time; `runs\app-*.log` and `runs\ollama-demo-*.log` have the details |
+
+### Rehearse
+
+- **Command:** `.\.venv\Scripts\python.exe -B tests\rehearsal.py` runs each mode 10 times, warm.
+- **Report:** tokens, cached tokens, steps, seconds and pass/fail go to `audit\rehearsal.md`.
+- **Time:** about 45 minutes.
+- **Before you start:** Live answers must be ready.
+
+### Use your own workbook
+
+1. Put the data sheets and the `ctx_` sheets in an Excel file. "The workbook and the ctx_ rule" below explains the format.
+2. Add `workbook: data\your_file.xlsx` to `config.yaml` (default `data\demo_data.xlsx`), and set the three `questions:` and the page's `placeholder:` text there.
+3. Run the test suite, then start the demo.
+4. Old recordings stop matching a changed workbook. Record new ones by asking each question once per mode.
 
 ## On stage (slides 12 to 14)
 
@@ -42,8 +135,8 @@ Claude Code builds each step; Codex audits it independently (see "How this was b
 | 2 | Question loop, SQL boundary, token totals | yes | FAIL (scorers, re-audit 2 at 5347a91), fixed, waiting for re-audit | [c92c7f6](https://github.com/muhammedts/ai-context-live-demo/commit/c92c7f6) + fixes | [step-2-5-reaudit-2.md](audit/step-2-5-reaudit-2.md) |
 | 3 | Streaming API | yes | **PASS** (re-audit, at 1fb5f0f) | [1fb5f0f](https://github.com/muhammedts/ai-context-live-demo/commit/1fb5f0f) | [step-2-3-4-audit.md](audit/step-2-3-4-audit.md) |
 | 4 | Web page (generic AI assistant, from the Claude Design source in `design\`) | yes, rebuilt and wired 13 Dec | **PASS** (re-audit, at 339bbfb) | [339bbfb](https://github.com/muhammedts/ai-context-live-demo/commit/339bbfb) | [step-2-4-reaudit.md](audit/step-2-4-reaudit.md) |
-| 5 | Recorded-run fallback, one-click start | yes (branch step-5) | FAIL (re-audit 2 at 5a5f366), fixed, waiting for re-audit | [dc3df8b](https://github.com/muhammedts/ai-context-live-demo/commit/dc3df8b) | [step-5-build.md](audit/step-5-build.md) |
-| 6 | Rehearsal report | no | | | |
+| 5 | Recorded-run fallback, one-click start | yes (merged into main 14 Dec) | FAIL (re-audit 2 at 5a5f366), fixed, waiting for re-audit | [dc3df8b](https://github.com/muhammedts/ai-context-live-demo/commit/dc3df8b) | [step-5-build.md](audit/step-5-build.md) |
+| 6 | Rehearsal report | `tests\rehearsal.py` built and tested; not run yet | | | [step-6-build.md](audit/step-6-build.md) |
 
 ## Measured on the presentation laptop
 
@@ -115,7 +208,7 @@ tools\python-nuget\tools\python.exe -m venv .venv
 .\.venv\Scripts\python.exe -B -m app.server                              # then open http://127.0.0.1:8765
 ```
 
-One click: double-click `run_demo.bat`. It starts the demo's own Ollama with cloud features off
+One click: double-click **Start AI Demo** (made by `make_shortcuts.ps1`), or `run_demo.bat`. It starts the demo's own Ollama with cloud features off
 (proven from its log; on port 11435 when the tray Ollama holds 11434, which it leaves alone), starts
 the app and opens the page at once (about 12 s: recorded runs play with R, the header says "Model
 loading"), then warms the model (live answers ready after about 90 to 120 s from cold). If cloud-off
@@ -134,6 +227,8 @@ cannot be proven it starts replay-only. `run_demo.bat -Stop` stops what it start
 | `app\server.py` | The question loop and the local API (`/ask` streaming, `/health`, `/workbook`, `/config`, `/prompts`), 127.0.0.1 only |
 | `app\ask.py` | Command-line version of one question |
 | `web\` | The page (plain HTML, CSS, JavaScript; no internet) |
+| `run_demo.bat`, `run_demo.ps1` | One-click start and stop (`-Stop`) |
+| `make_shortcuts.ps1`, `icons\` | Creates the Start AI Demo and Stop AI Demo icons in this folder (the `.lnk` files hold absolute paths, so they are not in Git); `icons\make_icon.py` draws the two `.ico` files with the standard library |
 | `data\demo_data.xlsx`, `data\make_demo_data.py` | The workbook and its deterministic generator |
 | `tests\` | Tests, the scorer, run and log checkers, browser and network checks |
 | `.github\workflows\tests.yml` | GitHub runs the offline test suite on Windows on every push |

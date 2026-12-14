@@ -28,3 +28,6 @@ runs/
 
 # runtime state and logs of run_demo (not in Git)
 
+
+# Double-click shortcuts hold absolute paths: recreate them with make_shortcuts.ps1
+*.lnk
