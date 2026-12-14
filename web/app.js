@@ -520,6 +520,34 @@
     }
   }
 
+  // Prompt view (R6): each mode's exact system prompt, fetched from the server, which builds it with
+  // the same function the question loop uses. Nothing here is written by the page.
+  function setPrompt(open) {
+    if (open === !ui.promptOverlay.hidden) return;
+    ui.promptOverlay.hidden = !open;
+    if (!open) { if (state.promptOpener && state.promptOpener.focus) state.promptOpener.focus(); return; }
+    state.promptOpener = document.activeElement;
+    ui.promptPanel.textContent = 'Loading…';
+    ui.promptClose.focus();
+    fetch('/prompts').then(function (r) {
+      return r.json().then(function (body) { if (!r.ok) throw new Error(body && body.error || ('HTTP ' + r.status)); return body; });
+    }).then(function (body) {
+      ui.promptPanel.textContent = '';
+      body.modes.forEach(function (p) {
+        var col = el('div', 'prompts__col');
+        var tag = el('span', 'tag', modeLabel(p.mode));
+        tag.dataset.mode = p.mode;
+        col.appendChild(tag);
+        col.appendChild(el('div', 'prompts__meta', p.system.length.toLocaleString('en-US') + ' characters'));
+        var pre = el('pre', null, p.system);
+        pre.tabIndex = 0;
+        pre.dataset.mode = p.mode;
+        col.appendChild(pre);
+        ui.promptPanel.appendChild(col);
+      });
+    }).catch(function (err) { ui.promptPanel.textContent = 'The prompts could not be read: ' + (err && err.message || err); });
+  }
+
   /* ======================================================================
    * 4. CONTROL
    * ==================================================================== */
@@ -798,12 +826,17 @@
     var dataOpen = !ui.dataOverlay.hidden;
     if (e.key === 'Escape') {
       if (!ui.picker.hidden) { hidePicker(); e.preventDefault(); }
+      else if (!ui.promptOverlay.hidden) { setPrompt(false); e.preventDefault(); }
       else if (dataOpen) { setData(false); e.preventDefault(); }
       else if (!ui.compare.hidden) { setCompare(false); e.preventDefault(); }
       return;
     }
+    if (!ui.promptOverlay.hidden) {
+      if (e.key === 'Tab') trapTab(e, ui.promptDialog);
+      return;
+    }
     if (dataOpen) {
-      if (e.key === 'Tab') trapTab(e);
+      if (e.key === 'Tab') trapTab(e, ui.dataDialog);
       if ((e.key === 'ArrowRight' || e.key === 'ArrowLeft') && e.target.getAttribute && e.target.getAttribute('role') === 'tab') {
         var n = DEMO.workbook.sheets.length;
         state.sheet = (state.sheet + (e.key === 'ArrowRight' ? 1 : n - 1)) % n;
@@ -827,11 +860,11 @@
     }
   }
 
-  function trapTab(e) {
-    var items = ui.dataDialog.querySelectorAll('button:not([disabled]), [tabindex="0"]');
+  function trapTab(e, dialog) {
+    var items = dialog.querySelectorAll('button:not([disabled]), [tabindex="0"]');
     if (!items.length) return;
     var first = items[0], lastItem = items[items.length - 1];
-    if (!ui.dataDialog.contains(document.activeElement)) { first.focus(); e.preventDefault(); }
+    if (!dialog.contains(document.activeElement)) { first.focus(); e.preventDefault(); }
     else if (e.shiftKey && document.activeElement === first) { lastItem.focus(); e.preventDefault(); }
     else if (!e.shiftKey && document.activeElement === lastItem) { first.focus(); e.preventDefault(); }
   }
@@ -840,7 +873,7 @@
    * Start
    * ==================================================================== */
   function init() {
-    ['top', 'recordedBadge', 'modeSwitch', 'status', 'statusText', 'compareBtn', 'dataBtn', 'themeBtn', 'scroll', 'thread',
+    ['top', 'recordedBadge', 'modeSwitch', 'status', 'statusText', 'compareBtn', 'dataBtn', 'promptBtn', 'promptOverlay', 'promptDialog', 'promptClose', 'promptPanel', 'themeBtn', 'scroll', 'thread',
       'empty', 'toast', 'toastText', 'composer', 'composerBox', 'question', 'sendBtn', 'stopBtn', 'modelName',
       'picker', 'compare', 'compareClose', 'cards', 'dataOverlay', 'dataDialog', 'dataFile', 'dataClose', 'sheetTabs',
       'sheetPanel', 'sheetFoot', 'live', 'playRecordedBtn'].forEach(function (id) { ui[id] = $(id); });
@@ -865,6 +898,9 @@
     ui.compareBtn.addEventListener('click', function () { setCompare(ui.compare.hidden); });
     ui.compareClose.addEventListener('click', function () { setCompare(false); ui.compareBtn.focus(); });
     ui.dataBtn.addEventListener('click', function () { setData(true); });
+    ui.promptBtn.addEventListener('click', function () { setPrompt(true); });
+    ui.promptClose.addEventListener('click', function () { setPrompt(false); });
+    ui.promptOverlay.addEventListener('mousedown', function (e) { if (e.target === ui.promptOverlay) setPrompt(false); });
     ui.dataClose.addEventListener('click', function () { setData(false); });
     ui.dataOverlay.addEventListener('mousedown', function (e) { if (e.target === ui.dataOverlay) setData(false); });
     ui.themeBtn.addEventListener('click', function () {

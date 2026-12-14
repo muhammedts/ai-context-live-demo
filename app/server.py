@@ -510,6 +510,17 @@ def workbook():
     return {"file": demo.workbook_path.name, "sheets": sheets}
 
 
+@app.get("/prompts")
+def prompts():
+    """Each mode's exact system prompt, from the same function the question loop uses, and the one
+    tool both modes get (review item R6: the page shows what "context" means, and that no answer is given)."""
+    demo = STATE.demo
+    if demo is None:
+        return JSONResponse({"error": "the app is still starting"}, status_code=503)
+    return {"modes": [{"mode": m, "system": demo.system_prompt(m)} for m in ("lost", "context")],
+            "tool": RUN_SQL_TOOL}
+
+
 # Step 4: the page (web\index.html, style.css, app.js, assets) at /. Mounted last, so the API
 # routes above always win. Local files only.
 app.mount("/", StaticFiles(directory=ROOT / "web", html=True), name="web")

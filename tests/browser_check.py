@@ -395,6 +395,23 @@ def main() -> int:
         report["states"]["sheet_tabs"] = cdp.js("""(() => { const t = document.getElementById('sheetTabs'), cs = getComputedStyle(t);
           return {first: [...t.querySelectorAll('.tab')].slice(0, 4).map(x => x.textContent.trim()), overflow_x: cs.overflowX,
                   scrolls: t.scrollWidth > t.clientWidth, page_wider: document.documentElement.scrollWidth > innerWidth}; })()""")
+        # Prompt view (R6): both modes' exact system prompts, as the server builds them for the loop.
+        cdp.js("document.getElementById('dataClose').click()")
+        cdp.js("document.getElementById('promptBtn').click()")
+        cdp.pump(1.5)
+        shown = cdp.js("[...document.querySelectorAll('#promptPanel pre')].map(p => [p.dataset.mode, p.textContent])")
+        served = json.loads(NO_PROXY.open(APP + "/prompts", timeout=10).read())["modes"]
+        report["states"]["prompt_view"] = [[m, len(t)] for m, t in shown]
+        if shown != [[p["mode"], p["system"]] for p in served]:
+            raise SystemExit(f"the prompt view does not show the server's prompts: {report['states']['prompt_view']}")
+        cdp.shot(out / f"{tag}-1920x1080-prompts.png")
+        report["overflow"]["1920 prompts"] = cdp.js(OVERFLOW_JS)
+        cdp.key("Escape", "Escape", 27)
+        cdp.pump(0.4)
+        if not cdp.js("document.getElementById('promptOverlay').hidden"):
+            raise SystemExit("Escape did not close the prompt view")
+        cdp.js("document.getElementById('dataBtn').click()")
+        cdp.pump(0.6)
         st = report["states"]["sheet_tabs"]
         if st["overflow_x"] not in ("auto", "scroll") or st["page_wider"]:
             raise SystemExit(f"sheet tabs do not scroll inside their strip: {st}")

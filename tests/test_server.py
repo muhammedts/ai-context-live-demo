@@ -106,6 +106,17 @@ def test_invalid_tool_json_is_a_clear_step_then_the_answer(client):
     assert not step["ok"] and step["error"].startswith("invalid tool call") and events[-1]["type"] == "done"
 
 
+def test_prompts_are_the_loops_own_system_prompts(client):
+    body = client.get("/prompts").json()
+    demo = server.STATE.demo
+    assert [p["mode"] for p in body["modes"]] == ["lost", "context"]
+    for p in body["modes"]:
+        assert p["system"] == demo.system_prompt(p["mode"])
+    assert body["tool"] == server.RUN_SQL_TOOL
+    lost, context = (p["system"] for p in body["modes"])
+    assert context == lost.replace(demo.wb.schema_text, demo.wb.semantic_text)   # only the data block differs
+
+
 def test_workbook_returns_every_sheet(client):
     data = client.get("/workbook").json()
     assert data["file"] == "demo_data.xlsx"
