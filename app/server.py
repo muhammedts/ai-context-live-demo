@@ -25,6 +25,12 @@ POST /ask      {"question": "...", "mode": "lost" | "context"} -> server-sent ev
                If the client disconnects, the Ollama stream is closed at once.
 GET  /workbook every sheet of the workbook (data and context) for the workbook view
 GET  /health   Ollama reachable, model pulled, model loaded
+GET  /recorded every saved run (step 5), newest first, with "current" when it was made with
+               this model, config, workbook and prompt
+GET  /recorded/{id}  one saved run with its timed events, only if its SHA-256 seal matches
+
+Every run that ends with an answer is saved to replay\\ by the server (app.replay). Replays need
+no Ollama: the page plays the saved events at their recorded speed.
 
 Every call to Ollama uses an httpx client with trust_env=False and a loopback
 address only (step 0 rule).
@@ -52,6 +58,7 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from app import replay
 from app.prompts import RUN_SQL_TOOL, system_prompt
 from app.sqltool import SqlWorker, sql_facts
 from app.workbook import DEFAULT_WORKBOOK, is_context_sheet, load_workbook, render
@@ -199,6 +206,10 @@ class Demo:
         if log_dir == "default":
             log_dir = ROOT / self.cfg.get("run_log_dir", "runs")
         self.log_dir = Path(log_dir) if log_dir else None
+        self.workbook_sha256 = replay.sha256_file(self.workbook_path)
+
+    def prompt_sha256(self, mode: str) -> str:
+        return replay.sha256_bytes(self.system_prompt(mode).encode("utf-8"))
 
     def start(self) -> "Demo":
         self.worker.start()
@@ -398,6 +409,11 @@ class AppState:
     demo: Demo | None = None
     busy = threading.Lock()
     demo_factory = None  # tests replace this
+    cfg_overrides: dict = {}  # from the command line (port, Ollama address) for run_demo and tests
+    replay_dir: Path = ROOT / "replay"
+    # run_demo starts the app replay-only when it cannot prove the serving Ollama has cloud features
+    # off: no live question reaches any Ollama, recorded runs still play.
+    replay_only: str = ""
 
 
 STATE = AppState()
@@ -405,7 +421,7 @@ STATE = AppState()
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    factory = STATE.demo_factory or (lambda: Demo())
+    factory = STATE.demo_factory or (lambda: Demo(cfg={**load_config(), **STATE.cfg_overrides}))
     STATE.demo = await asyncio.to_thread(lambda: factory().start())
     try:
         yield
@@ -421,6 +437,9 @@ app = FastAPI(title="Live Graduate demo", lifespan=lifespan, docs_url=None, redo
 async def ask(req: AskRequest, request: Request):
     if not req.question.strip():
         return JSONResponse({"error": "the question is empty"}, status_code=422)
+    if STATE.replay_only:
+        off = {"type": "error", "code": "replay_only", "message": f"live answers are off: {STATE.replay_only}"}
+        return Response(sse(off), status_code=503, media_type="text/event-stream")
     if not STATE.busy.acquire(blocking=False):
         busy = {"type": "error", "code": "busy",
                 "message": "another question is still running; wait for it to finish, then ask again"}
@@ -428,9 +447,16 @@ async def ask(req: AskRequest, request: Request):
     demo, cancel, events = STATE.demo, CancelToken(), queue.Queue()
 
     def work() -> None:
+        t0 = time.perf_counter()
+        timed: list[tuple[float, dict]] = []
         try:
             for ev in demo.ask(req.question.strip(), req.mode, cancel):
+                timed.append((time.perf_counter() - t0, ev))
                 events.put(ev)
+            try:
+                save_recorded(demo, req.question.strip(), req.mode, timed)
+            except Exception as e:  # noqa: BLE001 - the answer was delivered; a failed save must not break it
+                print(f"recorded run not saved: {e.__class__.__name__}: {e}", flush=True)
         except Exception as e:  # noqa: BLE001 - never leave the page hanging
             events.put({"type": "error", "code": "internal", "message": f"internal error: {e.__class__.__name__}: {e}"})
         finally:
@@ -459,12 +485,100 @@ async def ask(req: AskRequest, request: Request):
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 
+def save_recorded(demo: Demo, question: str, mode: str, timed: list[tuple[float, dict]]) -> Path | None:
+    """Step 5: keep every run that reached an answer, exactly as the page received it."""
+    if not timed or not replay.is_good(timed[-1][1]):
+        return None
+    done = timed[-1][1]
+    return replay.ReplayStore(STATE.replay_dir).save(
+        question=question, mode=mode, model=done.get("model") or demo.cfg["model"], cfg=demo.cfg,
+        workbook_sha256=demo.workbook_sha256, prompt_sha256=demo.prompt_sha256(mode),
+        timed_events=timed, run_log=done.get("log"))
+
+
+REHEARSAL_QUESTIONS = 3   # the demo's three questions, recorded once in each mode for R
+
+
+def rehearsal_questions(cfg: dict) -> tuple[list[str], str]:
+    """(questions, error) from config.yaml `questions:`. Valid: exactly three non-empty questions
+    that stay distinct under the matching rule (replay.normalize_question). Otherwise the error
+    says why, and replay readiness is refused (no question is counted twice)."""
+    qs = cfg.get("questions")
+    if not isinstance(qs, list) or not all(isinstance(q, str) and q.strip() for q in qs):
+        return [], "config.yaml questions must be a list of non-empty questions"
+    norm = [replay.normalize_question(q) for q in qs]
+    dup = sorted({q for q in qs if norm.count(replay.normalize_question(q)) > 1})
+    if dup:
+        return [], "config.yaml questions repeat (after ignoring case, spaces and end punctuation): " + "; ".join(dup)
+    if len(qs) != REHEARSAL_QUESTIONS:
+        return [], f"config.yaml must list exactly {REHEARSAL_QUESTIONS} questions (it lists {len(qs)})"
+    return [str(q) for q in qs], ""
+
+
+def preset_questions() -> list[str]:
+    """The rehearsal questions (config.yaml `questions:`), or [] when the list is invalid. Not shown
+    on the page: Tarek types them on stage; replay readiness needs a recording of each in each mode."""
+    cfg = STATE.demo.cfg if STATE.demo is not None else load_config()
+    return rehearsal_questions(cfg)[0]
+
+
+@app.get("/recorded")
+def recorded_index():
+    """Every recording, and the replay coverage: one current, seal-verified recording per rehearsal
+    question per mode is needed for the fallback to be ready (run_demo and the header use it).
+    Broken recordings are skipped one by one, named in `invalid` and in the server log."""
+    demo = STATE.demo
+    prompts = {m: demo.prompt_sha256(m) for m in ("lost", "context")}
+    runs = replay.ReplayStore(STATE.replay_dir).index(
+        model=demo.cfg["model"], cfg=demo.cfg, workbook_sha256=demo.workbook_sha256, prompts=prompts)
+    invalid = [{"id": r["id"], "reason": r.get("reason", "")} for r in runs if not r.get("ok")]
+    for bad in invalid:
+        key = (bad["id"], bad["reason"])
+        if key not in _REPORTED_BAD:
+            _REPORTED_BAD.add(key)
+            print(f"recorded run skipped: {bad['id']}: {bad['reason']}", flush=True)
+    questions, error = rehearsal_questions(demo.cfg)
+    expected = REHEARSAL_QUESTIONS * 2
+    if error:
+        return {"runs": runs, "coverage": {"expected": expected, "ready": 0, "missing": [], "invalid": invalid,
+                                           "error": error}}
+    norm = replay.normalize_question
+    have = {(norm(r["question"]), r["mode"]) for r in runs if r.get("ok") and r.get("current")}
+    need = {(norm(q), m): (q, m) for q in questions for m in ("lost", "context")}   # distinct pairs only
+    missing = [{"question": q, "mode": m} for k, (q, m) in need.items() if k not in have]
+    return {"runs": runs, "coverage": {"expected": len(need), "ready": len(need) - len(missing), "missing": missing,
+                                       "invalid": invalid, "error": ""}}
+
+
+_REPORTED_BAD: set = set()
+
+
+@app.get("/recorded/{name}")
+def recorded_one(name: str):
+    try:
+        record = replay.ReplayStore(STATE.replay_dir).load(name)   # the seal is checked here, on the file as saved
+    except FileNotFoundError:
+        return JSONResponse({"error": "no such recorded run"}, status_code=404)
+    except (ValueError, OSError) as e:
+        return JSONResponse({"error": str(e)}, status_code=409)
+    # Recordings made before review item R1 have no tables/periods in their query steps. They are derived
+    # here from each step's own recorded SQL by the same parser a live run uses; the sealed file is unchanged.
+    for item in record.get("events", []):
+        ev = item.get("ev") if isinstance(item, dict) else None
+        if isinstance(ev, dict) and ev.get("type") == "step" and "tables" not in ev and isinstance(ev.get("sql"), str):
+            ev.update(sql_facts(ev["sql"], STATE.demo.wb.tables))
+    return record
+
+
 @app.get("/health")
 def health():
     demo = STATE.demo
     cfg = demo.cfg
     model = cfg["model"]
     out = {"ok": False, "ollama": False, "model": model, "pulled": False, "loaded": False, "message": ""}
+    if STATE.replay_only:   # never contacts Ollama
+        out.update(replay_only=True, message=f"Replay only: live answers are off ({STATE.replay_only})")
+        return JSONResponse(out, status_code=503)
     def models(client: httpx.Client, path: str) -> list[dict]:
         """GET an Ollama list; any bad status or shape becomes a clear message, never a bare 500."""
         r = client.get(path, timeout=3.0)
@@ -545,11 +659,36 @@ def prompts():
 app.mount("/", StaticFiles(directory=ROOT / "web", html=True), name="web")
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
+    import argparse
+
     import uvicorn
-    cfg = load_config()
+    ap = argparse.ArgumentParser(description="Run the demo app on 127.0.0.1.")
+    ap.add_argument("--port", type=int, help="app port (default: config.yaml port)")
+    ap.add_argument("--ollama-host", help="loopback Ollama address (default: config.yaml ollama_host)")
+    ap.add_argument("--replay-dir", help="folder of the recorded runs (default: replay\\; tests use another)")
+    ap.add_argument("--replay-only", metavar="REASON", help="live answers off (recorded runs only), with the reason shown")
+    ap.add_argument("--print-config", action="store_true",
+                    help="print the settings run_demo needs (model, ports, cutoff) as JSON and exit")
+    a = ap.parse_args([] if argv is None else argv)
+    if a.print_config:   # C3: run_demo reads config.yaml through the app's own loader, never by regex
+        cfg = load_config()
+        host = urlsplit(require_loopback(cfg["ollama_host"]))
+        print(json.dumps({"model": cfg["model"], "ollama_port": host.port or 11434, "port": int(cfg["port"]),
+                          "cutoff_seconds": cfg["stage_cutoff_seconds"]}))
+        return
+    if a.ollama_host:
+        STATE.cfg_overrides["ollama_host"] = require_loopback(a.ollama_host)
+    if a.port:
+        STATE.cfg_overrides["port"] = a.port
+    if a.replay_only:
+        STATE.replay_only = a.replay_only
+    if a.replay_dir:
+        STATE.replay_dir = Path(a.replay_dir)
+    cfg = {**load_config(), **STATE.cfg_overrides}
     uvicorn.run(app, host=HOST, port=int(cfg["port"]), log_level="info")
 
 
 if __name__ == "__main__":
-    main()
+    import sys
+    main(sys.argv[1:])

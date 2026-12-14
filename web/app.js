@@ -4,6 +4,7 @@
  * local server on 127.0.0.1:
  *   GET  /health    model name and status (header dot, footer)
  *   GET  /workbook  every sheet, for the Data view
+ *   GET  /recorded, /recorded/{id}  saved real runs for R (step 5)
  *   POST /ask       server-sent events: start, text, tokens, query_started, step, done | error
  *
  * 1. DEMO      settings and fixed texts only. No sample answers, no sample numbers.
@@ -13,7 +14,9 @@
  *
  * Every number on the page comes from the server's events, except the seconds, which are the
  * page's own stopwatch from the click to the final event. R replays only real saved runs of the
- * same question in the same mode; there are none until step 5, so R says so.
+ * same question in the same mode, recorded by the server in replay\ (GET /recorded): the newest
+ * one made with the current model, config, workbook and prompt, played at its recorded speed.
+ * With none, R says "No recorded run for this question".
  */
 (function () {
   'use strict';
@@ -43,10 +46,12 @@
       bad_request: 'The question was not accepted: it is empty or longer than 500 characters.',
       network: 'The local app is not reachable. Is it still running?',
       stream_ended: 'The connection to the local app ended before an answer arrived.',
+      replay_only: 'Live answers are off on this laptop right now (cloud features could not be proven off). Press R to play the recorded run.',
+      recorded_unavailable: 'The recorded run could not be played: it is missing or was changed after it was saved.',
       fallback: 'Something went wrong on this laptop. Please retry.'
     },
     workbook: { file: '', sheets: [] },    // filled from GET /workbook
-    recorded: []                           // real saved runs R may replay: [{ mode, question, events }] (step 5)
+    recorded: []                           // real saved runs R may replay, from GET /recorded (step 5)
   };
   /* ======================================================================
    * 2. PLAYER. Replays a recorded run's events on timers; the time shown is
@@ -93,8 +98,9 @@
     var m = DEMO.modes.filter(function (x) { return x.id === id; })[0];
     return m ? m.label : id;
   }
-  function recordedPill() {
+  function recordedPill(savedAt) {
     var p = el('span', 'recorded');
+    if (savedAt) p.title = 'Recorded on this laptop at ' + savedAt;
     p.appendChild(icon('recorded'));
     p.appendChild(document.createTextNode('Recorded run'));
     return p;
@@ -163,9 +169,9 @@
   }
 
   /* ---- assistant message ---- */
-  function createRun(question, mode, recorded) {
+  function createRun(question, mode, recorded, savedAt) {
     var m = {
-      kind: 'run', question: question, mode: mode, recorded: !!recorded,
+      kind: 'run', question: question, mode: mode, recorded: !!recorded, savedAt: savedAt || null,
       status: 'running', steps: [], textByStep: {}, answer: '', tokens: null, modelSteps: 0, seconds: 0,
       toolOpen: true, source: null, timer: null
     };
@@ -175,7 +181,7 @@
     var tag = el('span', 'tag', modeLabel(mode));
     tag.dataset.mode = mode;
     tags.appendChild(tag);
-    if (m.recorded) tags.appendChild(recordedPill());
+    if (m.recorded) tags.appendChild(recordedPill(m.savedAt));
     art.appendChild(tags);
 
     var tool = el('div', 'tool');
@@ -392,7 +398,7 @@
   }
   function setHealth(h) {
     DEMO.health = h || {};
-    var s = h && h.ok ? 'ready' : (h && h.ollama && h.pulled ? 'loading' : 'offline');
+    var s = h && h.ok ? 'ready' : (h && h.replay_only ? 'replay only' : (h && h.ollama && h.pulled ? 'loading' : 'offline'));
     ui.status.dataset.state = s;
     ui.statusText.textContent = s;                       // the markup supplies the word "Model"
     if (h && h.model) { DEMO.config.model = h.model; ui.modelName.textContent = h.model; }
@@ -443,7 +449,7 @@
       sw.setAttribute('aria-hidden', 'true');
       head.appendChild(sw);
       head.appendChild(el('h3', '', mode.label));
-      if (r && r.recorded) head.appendChild(recordedPill());
+      if (r && r.recorded) head.appendChild(recordedPill(r.savedAt));
       card.appendChild(head);
       if (!r) {
         card.appendChild(el('div', 'card__empty', 'No run yet in this mode'));
@@ -649,10 +655,12 @@
       known: ran.every(function (s) { return s.known; }),
       complete: ran.every(function (s) { return s.complete; }),
       tables: unique(ran.map(function (s) { return s.tables; })),
-      periods: unique(ran.map(function (s) { return s.periods; })), steps: ev.steps || 0, seconds: m.seconds, recorded: m.recorded };
+      periods: unique(ran.map(function (s) { return s.periods; })), steps: ev.steps || 0, seconds: m.seconds,
+      recorded: m.recorded, savedAt: m.savedAt };
     renderRun(m);
     if (!ui.compare.hidden) renderCompare();
     announce('Answer ready');
+    if (!m.recorded) loadRecorded();                     // the server just saved this run
   }
 
   function markStopped(m) {
@@ -833,16 +841,69 @@
   function startReplay(target, rec) {
     hidePicker();
     if (target) {
+      // Ending the live run aborts its request; the server then cancels the model (step 5).
       if (target.kind === 'run') { endRun(target); target.status = 'replaced'; }
       removeMessage(target);
     }
     state.pinned = true;
-    var m = createRun(rec.question, rec.mode, true);
+    var m = createRun(rec.question, rec.mode, true, rec.saved_at);
     state.running = m;
     setComposer();
-    m.source = startRecorded(m, rec.events);
-    startTimer(m);
+    if (rec.events) {                                    // loaded at start (R4c)
+      m.source = startRecorded(m, rec.events);
+      startTimer(m);
+      return;
+    }
+    var cancelled = false;                               // not loaded yet: fetch it now
+    m.source = { cancel: function () { cancelled = true; }, seconds: function () { return 0; } };
+    fetch('/recorded/' + encodeURIComponent(rec.id)).then(function (r) {
+      return r.json().then(function (body) {
+        if (!r.ok) throw new Error(body && body.error || ('HTTP ' + r.status));
+        return body;
+      });
+    }).then(function (record) {
+      if (cancelled || m.status !== 'running') return;
+      rec.events = record.events;
+      m.source = startRecorded(m, record.events);
+      startTimer(m);
+    }).catch(function (err) {
+      if (cancelled || m.status !== 'running') return;
+      handleEvent(m, { type: 'error', code: 'recorded_unavailable', message: String(err && err.message || err) });
+    });
   }
+
+  // The saved runs R may replay: real runs the server recorded with this model, config,
+  // workbook and prompt (GET /recorded marks them "current"), newest first.
+  function loadRecorded() {
+    return fetch('/recorded').then(function (r) { return r.json(); }).then(function (body) {
+      DEMO.recorded = (body.runs || []).filter(function (x) { return x.ok && x.current; });
+      setReplayNote(body.coverage);
+      // R4c: load every verified recording now, so R plays from memory and never waits on the server.
+      return Promise.all(DEMO.recorded.map(function (rec) {
+        return fetch('/recorded/' + encodeURIComponent(rec.id)).then(function (r) {
+          return r.ok ? r.json() : null;
+        }).then(function (record) { if (record && record.events) rec.events = record.events; }).catch(function () {});
+      }));
+    }).catch(function () { DEMO.recorded = []; setReplayNote(null); });
+  }
+  // The fallback needs one current recording per rehearsal question per mode (the server counts
+  // them: coverage). Short of that, the header says so, so the presenter knows R may play nothing.
+  function setReplayNote(cov) {
+    // Short in the header (it must never cover the mode switch); the detail is the tooltip.
+    var short = '', detail = '';
+    if (!cov) { short = 'Replay not ready'; detail = 'The recordings could not be read.'; }
+    else if (cov.error) { short = 'Replay not ready: config'; detail = cov.error; }
+    else if (!cov.expected || cov.ready < cov.expected) {
+      short = 'Replay not ready: ' + cov.ready + ' of ' + cov.expected;
+      detail = cov.ready + ' of ' + cov.expected + ' recordings'
+        + ((cov.missing || []).length ? '. Missing: ' + cov.missing.map(function (x) { return x.mode + ': ' + x.question; }).join('; ') : '')
+        + ((cov.invalid || []).length ? '. Unreadable: ' + cov.invalid.map(function (x) { return x.id; }).join(', ') : '');
+    }
+    ui.replayNote.textContent = short;
+    ui.replayNote.title = detail;
+    ui.replayNote.hidden = !short;
+  }
+
 
   function autoGrow() {
     var q = ui.question;
@@ -906,7 +967,7 @@
    * Start
    * ==================================================================== */
   function init() {
-    ['top', 'recordedBadge', 'modeSwitch', 'status', 'statusText', 'compareBtn', 'dataBtn', 'promptBtn', 'promptOverlay', 'promptDialog', 'promptClose', 'promptPanel', 'themeBtn', 'scroll', 'thread',
+    ['top', 'recordedBadge', 'replayNote', 'modeSwitch', 'status', 'statusText', 'compareBtn', 'dataBtn', 'promptBtn', 'promptOverlay', 'promptDialog', 'promptClose', 'promptPanel', 'themeBtn', 'scroll', 'thread',
       'empty', 'toast', 'toastText', 'composer', 'composerBox', 'question', 'sendBtn', 'stopBtn', 'modelName',
       'picker', 'compare', 'compareClose', 'cards', 'dataOverlay', 'dataDialog', 'dataFile', 'dataClose', 'sheetTabs',
       'sheetPanel', 'sheetFoot', 'live', 'playRecordedBtn'].forEach(function (id) { ui[id] = $(id); });
@@ -921,8 +982,10 @@
     setHealth(DEMO.health);
     setMode(params.get('mode') === 'context' ? 'context' : 'lost');
     refreshHealth();
-    setInterval(refreshHealth, 30000);
+    var healthTick = 0;                                  // every 5 s until the model is ready, then every 30 s
+    setInterval(function () { if (ui.status.dataset.state !== 'ready' || ++healthTick % 6 === 0) refreshHealth(); }, 5000);
     loadWorkbook();
+    loadRecorded();
 
     ui.modeSwitch.addEventListener('click', function (e) {
       var b = e.target.closest('.seg__btn');
@@ -961,13 +1024,13 @@
     pin();
   }
 
-  // Hooks: step 5 hands real saved runs to setRecorded; checks read state.
+  // Hooks for the checks: they read state, and call loadRecorded and playRecorded.
   window.AssistantUI = {
     DEMO: DEMO,
     state: state,
+    loadRecorded: loadRecorded,
     normQuestion: normQuestion,
     setRichText: setRichText,
-    setRecorded: function (list) { DEMO.recorded = list || []; },   // [{ mode, question, events }] from real saved runs only
     playRecorded: playRecorded
   };
 

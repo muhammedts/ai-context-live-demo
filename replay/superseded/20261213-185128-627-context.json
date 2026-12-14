@@ -1,0 +1,1294 @@
+{
+ "format": 1,
+ "saved_at": "2026-12-13T18:51:28+03:00",
+ "question": "How much did credit notes reduce revenue last quarter?",
+ "mode": "context",
+ "model": "qwen3.5:4b",
+ "config_sha256": "1cc2d5cccba2a3fdc2a3c7ec95e19f836444144b4d4333c2bff84579930fe4b3",
+ "workbook_sha256": "cb0e36fbdda9bcbf3d2e9c8ec7e0fa43d58694d70a7f993a5e9d23ba9a4b262e",
+ "prompt_sha256": "36406e6c83bf17ad5763411f38bc3606323de22f0089cb43505e2ce8fafa47ff",
+ "run_log": "20261213-185013-845781-context.jsonl",
+ "run_log_sha256": "cd5de754b1968cd34b3cbb1ee34fb2541a63d028d478ca618896fe415057d7ce",
+ "summary": {
+  "answer": "The credit notes reduced revenue by 800,000 SAR (0.8 million SAR) in the last quarter (July 1, 2026 to September 30, 2026). This is calculated as the sum of all credit note amounts issued during this period.",
+  "stop_reason": "answer",
+  "queries": 1,
+  "input": 2656,
+  "output": 234,
+  "total": 2890,
+  "steps": 2,
+  "seconds": 74.75
+ },
+ "events": [
+  {
+   "at": 0.002,
+   "ev": {
+    "type": "start",
+    "mode": "context",
+    "model": "qwen3.5:4b",
+    "question": "How much did credit notes reduce revenue last quarter?",
+    "step_limit": 6
+   }
+  },
+  {
+   "at": 29.993,
+   "ev": {
+    "type": "text",
+    "step": 1,
+    "text": "Period"
+   }
+  },
+  {
+   "at": 30.181,
+   "ev": {
+    "type": "text",
+    "step": 1,
+    "text": ":"
+   }
+  },
+  {
+   "at": 30.539,
+   "ev": {
+    "type": "text",
+    "step": 1,
+    "text": " 2"
+   }
+  },
+  {
+   "at": 30.706,
+   "ev": {
+    "type": "text",
+    "step": 1,
+    "text": "0"
+   }
+  },
+  {
+   "at": 30.873,
+   "ev": {
+    "type": "text",
+    "step": 1,
+    "text": "2"
+   }
+  },
+  {
+   "at": 31.037,
+   "ev": {
+    "type": "text",
+    "step": 1,
+    "text": "6"
+   }
+  },
+  {
+   "at": 31.204,
+   "ev": {
+    "type": "text",
+    "step": 1,
+    "text": "-"
+   }
+  },
+  {
+   "at": 31.395,
+   "ev": {
+    "type": "text",
+    "step": 1,
+    "text": "0"
+   }
+  },
+  {
+   "at": 31.602,
+   "ev": {
+    "type": "text",
+    "step": 1,
+    "text": "7"
+   }
+  },
+  {
+   "at": 31.865,
+   "ev": {
+    "type": "text",
+    "step": 1,
+    "text": "-"
+   }
+  },
+  {
+   "at": 32.08,
+   "ev": {
+    "type": "text",
+    "step": 1,
+    "text": "0"
+   }
+  },
+  {
+   "at": 32.277,
+   "ev": {
+    "type": "text",
+    "step": 1,
+    "text": "1"
+   }
+  },
+  {
+   "at": 32.484,
+   "ev": {
+    "type": "text",
+    "step": 1,
+    "text": " to"
+   }
+  },
+  {
+   "at": 32.835,
+   "ev": {
+    "type": "text",
+    "step": 1,
+    "text": " 2"
+   }
+  },
+  {
+   "at": 33.007,
+   "ev": {
+    "type": "text",
+    "step": 1,
+    "text": "0"
+   }
+  },
+  {
+   "at": 33.167,
+   "ev": {
+    "type": "text",
+    "step": 1,
+    "text": "2"
+   }
+  },
+  {
+   "at": 33.325,
+   "ev": {
+    "type": "text",
+    "step": 1,
+    "text": "6"
+   }
+  },
+  {
+   "at": 33.486,
+   "ev": {
+    "type": "text",
+    "step": 1,
+    "text": "-"
+   }
+  },
+  {
+   "at": 33.645,
+   "ev": {
+    "type": "text",
+    "step": 1,
+    "text": "0"
+   }
+  },
+  {
+   "at": 33.804,
+   "ev": {
+    "type": "text",
+    "step": 1,
+    "text": "9"
+   }
+  },
+  {
+   "at": 33.979,
+   "ev": {
+    "type": "text",
+    "step": 1,
+    "text": "-"
+   }
+  },
+  {
+   "at": 34.155,
+   "ev": {
+    "type": "text",
+    "step": 1,
+    "text": "3"
+   }
+  },
+  {
+   "at": 34.339,
+   "ev": {
+    "type": "text",
+    "step": 1,
+    "text": "0"
+   }
+  },
+  {
+   "at": 34.71,
+   "ev": {
+    "type": "text",
+    "step": 1,
+    "text": "\n\nTo"
+   }
+  },
+  {
+   "at": 34.895,
+   "ev": {
+    "type": "text",
+    "step": 1,
+    "text": " find"
+   }
+  },
+  {
+   "at": 35.073,
+   "ev": {
+    "type": "text",
+    "step": 1,
+    "text": " out"
+   }
+  },
+  {
+   "at": 35.251,
+   "ev": {
+    "type": "text",
+    "step": 1,
+    "text": " how"
+   }
+  },
+  {
+   "at": 35.424,
+   "ev": {
+    "type": "text",
+    "step": 1,
+    "text": " much"
+   }
+  },
+  {
+   "at": 35.601,
+   "ev": {
+    "type": "text",
+    "step": 1,
+    "text": " credit"
+   }
+  },
+  {
+   "at": 35.777,
+   "ev": {
+    "type": "text",
+    "step": 1,
+    "text": " notes"
+   }
+  },
+  {
+   "at": 35.952,
+   "ev": {
+    "type": "text",
+    "step": 1,
+    "text": " reduced"
+   }
+  },
+  {
+   "at": 36.129,
+   "ev": {
+    "type": "text",
+    "step": 1,
+    "text": " revenue"
+   }
+  },
+  {
+   "at": 36.304,
+   "ev": {
+    "type": "text",
+    "step": 1,
+    "text": " in"
+   }
+  },
+  {
+   "at": 36.481,
+   "ev": {
+    "type": "text",
+    "step": 1,
+    "text": " the"
+   }
+  },
+  {
+   "at": 36.643,
+   "ev": {
+    "type": "text",
+    "step": 1,
+    "text": " last"
+   }
+  },
+  {
+   "at": 36.807,
+   "ev": {
+    "type": "text",
+    "step": 1,
+    "text": " quarter"
+   }
+  },
+  {
+   "at": 36.974,
+   "ev": {
+    "type": "text",
+    "step": 1,
+    "text": " ("
+   }
+  },
+  {
+   "at": 37.132,
+   "ev": {
+    "type": "text",
+    "step": 1,
+    "text": "Q"
+   }
+  },
+  {
+   "at": 37.297,
+   "ev": {
+    "type": "text",
+    "step": 1,
+    "text": "3"
+   }
+  },
+  {
+   "at": 37.612,
+   "ev": {
+    "type": "text",
+    "step": 1,
+    "text": " 2"
+   }
+  },
+  {
+   "at": 37.775,
+   "ev": {
+    "type": "text",
+    "step": 1,
+    "text": "0"
+   }
+  },
+  {
+   "at": 37.939,
+   "ev": {
+    "type": "text",
+    "step": 1,
+    "text": "2"
+   }
+  },
+  {
+   "at": 38.093,
+   "ev": {
+    "type": "text",
+    "step": 1,
+    "text": "6"
+   }
+  },
+  {
+   "at": 38.256,
+   "ev": {
+    "type": "text",
+    "step": 1,
+    "text": "),"
+   }
+  },
+  {
+   "at": 38.418,
+   "ev": {
+    "type": "text",
+    "step": 1,
+    "text": " I"
+   }
+  },
+  {
+   "at": 38.593,
+   "ev": {
+    "type": "text",
+    "step": 1,
+    "text": " need"
+   }
+  },
+  {
+   "at": 38.77,
+   "ev": {
+    "type": "text",
+    "step": 1,
+    "text": " to"
+   }
+  },
+  {
+   "at": 38.954,
+   "ev": {
+    "type": "text",
+    "step": 1,
+    "text": " calculate"
+   }
+  },
+  {
+   "at": 39.122,
+   "ev": {
+    "type": "text",
+    "step": 1,
+    "text": " the"
+   }
+  },
+  {
+   "at": 39.281,
+   "ev": {
+    "type": "text",
+    "step": 1,
+    "text": " total"
+   }
+  },
+  {
+   "at": 39.434,
+   "ev": {
+    "type": "text",
+    "step": 1,
+    "text": " amount"
+   }
+  },
+  {
+   "at": 39.6,
+   "ev": {
+    "type": "text",
+    "step": 1,
+    "text": " of"
+   }
+  },
+  {
+   "at": 39.756,
+   "ev": {
+    "type": "text",
+    "step": 1,
+    "text": " credit"
+   }
+  },
+  {
+   "at": 39.93,
+   "ev": {
+    "type": "text",
+    "step": 1,
+    "text": " notes"
+   }
+  },
+  {
+   "at": 40.086,
+   "ev": {
+    "type": "text",
+    "step": 1,
+    "text": " issued"
+   }
+  },
+  {
+   "at": 40.241,
+   "ev": {
+    "type": "text",
+    "step": 1,
+    "text": " during"
+   }
+  },
+  {
+   "at": 40.399,
+   "ev": {
+    "type": "text",
+    "step": 1,
+    "text": " this"
+   }
+  },
+  {
+   "at": 40.552,
+   "ev": {
+    "type": "text",
+    "step": 1,
+    "text": " period"
+   }
+  },
+  {
+   "at": 40.709,
+   "ev": {
+    "type": "text",
+    "step": 1,
+    "text": "."
+   }
+  },
+  {
+   "at": 40.865,
+   "ev": {
+    "type": "text",
+    "step": 1,
+    "text": " Revenue"
+   }
+  },
+  {
+   "at": 41.028,
+   "ev": {
+    "type": "text",
+    "step": 1,
+    "text": " is"
+   }
+  },
+  {
+   "at": 41.187,
+   "ev": {
+    "type": "text",
+    "step": 1,
+    "text": " calculated"
+   }
+  },
+  {
+   "at": 41.341,
+   "ev": {
+    "type": "text",
+    "step": 1,
+    "text": " as"
+   }
+  },
+  {
+   "at": 41.502,
+   "ev": {
+    "type": "text",
+    "step": 1,
+    "text": " invoices"
+   }
+  },
+  {
+   "at": 41.663,
+   "ev": {
+    "type": "text",
+    "step": 1,
+    "text": " minus"
+   }
+  },
+  {
+   "at": 41.823,
+   "ev": {
+    "type": "text",
+    "step": 1,
+    "text": " credit"
+   }
+  },
+  {
+   "at": 41.979,
+   "ev": {
+    "type": "text",
+    "step": 1,
+    "text": " notes"
+   }
+  },
+  {
+   "at": 42.137,
+   "ev": {
+    "type": "text",
+    "step": 1,
+    "text": ","
+   }
+  },
+  {
+   "at": 42.323,
+   "ev": {
+    "type": "text",
+    "step": 1,
+    "text": " so"
+   }
+  },
+  {
+   "at": 42.488,
+   "ev": {
+    "type": "text",
+    "step": 1,
+    "text": " the"
+   }
+  },
+  {
+   "at": 42.65,
+   "ev": {
+    "type": "text",
+    "step": 1,
+    "text": " reduction"
+   }
+  },
+  {
+   "at": 42.807,
+   "ev": {
+    "type": "text",
+    "step": 1,
+    "text": " due"
+   }
+  },
+  {
+   "at": 42.966,
+   "ev": {
+    "type": "text",
+    "step": 1,
+    "text": " to"
+   }
+  },
+  {
+   "at": 43.126,
+   "ev": {
+    "type": "text",
+    "step": 1,
+    "text": " credit"
+   }
+  },
+  {
+   "at": 43.283,
+   "ev": {
+    "type": "text",
+    "step": 1,
+    "text": " notes"
+   }
+  },
+  {
+   "at": 43.439,
+   "ev": {
+    "type": "text",
+    "step": 1,
+    "text": " is"
+   }
+  },
+  {
+   "at": 43.6,
+   "ev": {
+    "type": "text",
+    "step": 1,
+    "text": " simply"
+   }
+  },
+  {
+   "at": 43.755,
+   "ev": {
+    "type": "text",
+    "step": 1,
+    "text": " the"
+   }
+  },
+  {
+   "at": 43.915,
+   "ev": {
+    "type": "text",
+    "step": 1,
+    "text": " sum"
+   }
+  },
+  {
+   "at": 44.075,
+   "ev": {
+    "type": "text",
+    "step": 1,
+    "text": " of"
+   }
+  },
+  {
+   "at": 44.235,
+   "ev": {
+    "type": "text",
+    "step": 1,
+    "text": " all"
+   }
+  },
+  {
+   "at": 44.411,
+   "ev": {
+    "type": "text",
+    "step": 1,
+    "text": " credit"
+   }
+  },
+  {
+   "at": 44.565,
+   "ev": {
+    "type": "text",
+    "step": 1,
+    "text": " note"
+   }
+  },
+  {
+   "at": 44.721,
+   "ev": {
+    "type": "text",
+    "step": 1,
+    "text": " amounts"
+   }
+  },
+  {
+   "at": 44.886,
+   "ev": {
+    "type": "text",
+    "step": 1,
+    "text": " within"
+   }
+  },
+  {
+   "at": 45.043,
+   "ev": {
+    "type": "text",
+    "step": 1,
+    "text": " the"
+   }
+  },
+  {
+   "at": 45.2,
+   "ev": {
+    "type": "text",
+    "step": 1,
+    "text": " specified"
+   }
+  },
+  {
+   "at": 45.358,
+   "ev": {
+    "type": "text",
+    "step": 1,
+    "text": " date"
+   }
+  },
+  {
+   "at": 45.513,
+   "ev": {
+    "type": "text",
+    "step": 1,
+    "text": " range"
+   }
+  },
+  {
+   "at": 45.672,
+   "ev": {
+    "type": "text",
+    "step": 1,
+    "text": "."
+   }
+  },
+  {
+   "at": 57.887,
+   "ev": {
+    "type": "tokens",
+    "input": 1232,
+    "output": 169,
+    "total": 1401,
+    "cached": 205,
+    "new": 1196,
+    "steps": 1,
+    "seconds": 57.88
+   }
+  },
+  {
+   "at": 57.887,
+   "ev": {
+    "type": "query_started",
+    "step": 1,
+    "query_no": 1
+   }
+  },
+  {
+   "at": 57.943,
+   "ev": {
+    "type": "step",
+    "step": 1,
+    "query_no": 1,
+    "sql": "SELECT SUM(AMT_LC) AS total_credit_notes FROM CN_HDR WHERE DOC_DT >= DATE '2026-07-01' AND DOC_DT <= DATE '2026-09-30'",
+    "summary": "Sum of AMT_LC from CN_HDR, filtered on DOC_DT → 1 row",
+    "ok": true,
+    "error": null,
+    "result": "total_credit_notes\n800000",
+    "seconds": 0.003
+   }
+  },
+  {
+   "at": 63.757,
+   "ev": {
+    "type": "text",
+    "step": 2,
+    "text": "The"
+   }
+  },
+  {
+   "at": 63.935,
+   "ev": {
+    "type": "text",
+    "step": 2,
+    "text": " credit"
+   }
+  },
+  {
+   "at": 64.106,
+   "ev": {
+    "type": "text",
+    "step": 2,
+    "text": " notes"
+   }
+  },
+  {
+   "at": 64.283,
+   "ev": {
+    "type": "text",
+    "step": 2,
+    "text": " reduced"
+   }
+  },
+  {
+   "at": 64.453,
+   "ev": {
+    "type": "text",
+    "step": 2,
+    "text": " revenue"
+   }
+  },
+  {
+   "at": 64.616,
+   "ev": {
+    "type": "text",
+    "step": 2,
+    "text": " by"
+   }
+  },
+  {
+   "at": 64.967,
+   "ev": {
+    "type": "text",
+    "step": 2,
+    "text": " 8"
+   }
+  },
+  {
+   "at": 65.138,
+   "ev": {
+    "type": "text",
+    "step": 2,
+    "text": "0"
+   }
+  },
+  {
+   "at": 65.294,
+   "ev": {
+    "type": "text",
+    "step": 2,
+    "text": "0"
+   }
+  },
+  {
+   "at": 65.448,
+   "ev": {
+    "type": "text",
+    "step": 2,
+    "text": ","
+   }
+  },
+  {
+   "at": 65.606,
+   "ev": {
+    "type": "text",
+    "step": 2,
+    "text": "0"
+   }
+  },
+  {
+   "at": 65.776,
+   "ev": {
+    "type": "text",
+    "step": 2,
+    "text": "0"
+   }
+  },
+  {
+   "at": 65.98,
+   "ev": {
+    "type": "text",
+    "step": 2,
+    "text": "0"
+   }
+  },
+  {
+   "at": 66.155,
+   "ev": {
+    "type": "text",
+    "step": 2,
+    "text": " SAR"
+   }
+  },
+  {
+   "at": 66.344,
+   "ev": {
+    "type": "text",
+    "step": 2,
+    "text": " ("
+   }
+  },
+  {
+   "at": 66.577,
+   "ev": {
+    "type": "text",
+    "step": 2,
+    "text": "0"
+   }
+  },
+  {
+   "at": 66.775,
+   "ev": {
+    "type": "text",
+    "step": 2,
+    "text": "."
+   }
+  },
+  {
+   "at": 66.988,
+   "ev": {
+    "type": "text",
+    "step": 2,
+    "text": "8"
+   }
+  },
+  {
+   "at": 67.212,
+   "ev": {
+    "type": "text",
+    "step": 2,
+    "text": " million"
+   }
+  },
+  {
+   "at": 67.407,
+   "ev": {
+    "type": "text",
+    "step": 2,
+    "text": " SAR"
+   }
+  },
+  {
+   "at": 67.601,
+   "ev": {
+    "type": "text",
+    "step": 2,
+    "text": ")"
+   }
+  },
+  {
+   "at": 67.771,
+   "ev": {
+    "type": "text",
+    "step": 2,
+    "text": " in"
+   }
+  },
+  {
+   "at": 67.943,
+   "ev": {
+    "type": "text",
+    "step": 2,
+    "text": " the"
+   }
+  },
+  {
+   "at": 68.102,
+   "ev": {
+    "type": "text",
+    "step": 2,
+    "text": " last"
+   }
+  },
+  {
+   "at": 68.262,
+   "ev": {
+    "type": "text",
+    "step": 2,
+    "text": " quarter"
+   }
+  },
+  {
+   "at": 68.428,
+   "ev": {
+    "type": "text",
+    "step": 2,
+    "text": " ("
+   }
+  },
+  {
+   "at": 68.587,
+   "ev": {
+    "type": "text",
+    "step": 2,
+    "text": "July"
+   }
+  },
+  {
+   "at": 68.903,
+   "ev": {
+    "type": "text",
+    "step": 2,
+    "text": " 1"
+   }
+  },
+  {
+   "at": 69.066,
+   "ev": {
+    "type": "text",
+    "step": 2,
+    "text": ","
+   }
+  },
+  {
+   "at": 69.378,
+   "ev": {
+    "type": "text",
+    "step": 2,
+    "text": " 2"
+   }
+  },
+  {
+   "at": 69.535,
+   "ev": {
+    "type": "text",
+    "step": 2,
+    "text": "0"
+   }
+  },
+  {
+   "at": 69.694,
+   "ev": {
+    "type": "text",
+    "step": 2,
+    "text": "2"
+   }
+  },
+  {
+   "at": 69.855,
+   "ev": {
+    "type": "text",
+    "step": 2,
+    "text": "6"
+   }
+  },
+  {
+   "at": 70.025,
+   "ev": {
+    "type": "text",
+    "step": 2,
+    "text": " to"
+   }
+  },
+  {
+   "at": 70.194,
+   "ev": {
+    "type": "text",
+    "step": 2,
+    "text": " September"
+   }
+  },
+  {
+   "at": 70.53,
+   "ev": {
+    "type": "text",
+    "step": 2,
+    "text": " 3"
+   }
+  },
+  {
+   "at": 70.696,
+   "ev": {
+    "type": "text",
+    "step": 2,
+    "text": "0"
+   }
+  },
+  {
+   "at": 70.87,
+   "ev": {
+    "type": "text",
+    "step": 2,
+    "text": ","
+   }
+  },
+  {
+   "at": 71.22,
+   "ev": {
+    "type": "text",
+    "step": 2,
+    "text": " 2"
+   }
+  },
+  {
+   "at": 71.389,
+   "ev": {
+    "type": "text",
+    "step": 2,
+    "text": "0"
+   }
+  },
+  {
+   "at": 71.556,
+   "ev": {
+    "type": "text",
+    "step": 2,
+    "text": "2"
+   }
+  },
+  {
+   "at": 71.724,
+   "ev": {
+    "type": "text",
+    "step": 2,
+    "text": "6"
+   }
+  },
+  {
+   "at": 71.895,
+   "ev": {
+    "type": "text",
+    "step": 2,
+    "text": ")."
+   }
+  },
+  {
+   "at": 72.076,
+   "ev": {
+    "type": "text",
+    "step": 2,
+    "text": " This"
+   }
+  },
+  {
+   "at": 72.241,
+   "ev": {
+    "type": "text",
+    "step": 2,
+    "text": " is"
+   }
+  },
+  {
+   "at": 72.409,
+   "ev": {
+    "type": "text",
+    "step": 2,
+    "text": " calculated"
+   }
+  },
+  {
+   "at": 72.581,
+   "ev": {
+    "type": "text",
+    "step": 2,
+    "text": " as"
+   }
+  },
+  {
+   "at": 72.753,
+   "ev": {
+    "type": "text",
+    "step": 2,
+    "text": " the"
+   }
+  },
+  {
+   "at": 72.923,
+   "ev": {
+    "type": "text",
+    "step": 2,
+    "text": " sum"
+   }
+  },
+  {
+   "at": 73.081,
+   "ev": {
+    "type": "text",
+    "step": 2,
+    "text": " of"
+   }
+  },
+  {
+   "at": 73.247,
+   "ev": {
+    "type": "text",
+    "step": 2,
+    "text": " all"
+   }
+  },
+  {
+   "at": 73.403,
+   "ev": {
+    "type": "text",
+    "step": 2,
+    "text": " credit"
+   }
+  },
+  {
+   "at": 73.565,
+   "ev": {
+    "type": "text",
+    "step": 2,
+    "text": " note"
+   }
+  },
+  {
+   "at": 73.721,
+   "ev": {
+    "type": "text",
+    "step": 2,
+    "text": " amounts"
+   }
+  },
+  {
+   "at": 73.882,
+   "ev": {
+    "type": "text",
+    "step": 2,
+    "text": " issued"
+   }
+  },
+  {
+   "at": 74.058,
+   "ev": {
+    "type": "text",
+    "step": 2,
+    "text": " during"
+   }
+  },
+  {
+   "at": 74.234,
+   "ev": {
+    "type": "text",
+    "step": 2,
+    "text": " this"
+   }
+  },
+  {
+   "at": 74.407,
+   "ev": {
+    "type": "text",
+    "step": 2,
+    "text": " period"
+   }
+  },
+  {
+   "at": 74.574,
+   "ev": {
+    "type": "text",
+    "step": 2,
+    "text": "."
+   }
+  },
+  {
+   "at": 74.757,
+   "ev": {
+    "type": "tokens",
+    "input": 2656,
+    "output": 234,
+    "total": 2890,
+    "cached": 1433,
+    "new": 1457,
+    "steps": 2,
+    "seconds": 74.75
+   }
+  },
+  {
+   "at": 74.757,
+   "ev": {
+    "type": "done",
+    "mode": "context",
+    "model": "qwen3.5:4b",
+    "answer": "The credit notes reduced revenue by 800,000 SAR (0.8 million SAR) in the last quarter (July 1, 2026 to September 30, 2026). This is calculated as the sum of all credit note amounts issued during this period.",
+    "stop_reason": "answer",
+    "queries": 1,
+    "input": 2656,
+    "output": 234,
+    "total": 2890,
+    "cached": 1433,
+    "new": 1457,
+    "steps": 2,
+    "seconds": 74.75,
+    "log": "D:\\Cowork\\RC_events\\Modern Data Platforms Building an AI-Ready Data Foundation\\live-demo\\.worktrees\\step-5\\runs\\20261213-185013-845781-context.jsonl"
+   }
+  }
+ ],
+ "seal_sha256": "9c1a3abba58097116f90c0654565be63004fbd34a80dadd1ed00e4c83a336d4d"
+}

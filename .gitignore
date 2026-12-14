@@ -22,3 +22,9 @@ runs/
 
 # Temporary browser profiles of tests\browser_check.py (deleted after each run)
 .browser-profiles/
+
+# git worktrees of other branches (step 5 was built in .worktrees\step-5)
+.worktrees/
+
+# runtime state and logs of run_demo (not in Git)
+

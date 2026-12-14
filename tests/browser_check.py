@@ -248,12 +248,17 @@ def stop_browser(proc: subprocess.Popen, profile: Path) -> None:
 
 
 def main() -> int:
+    global APP
     ap = argparse.ArgumentParser()
     ap.add_argument("--browser", choices=sorted(BROWSERS), required=True)
+    ap.add_argument("--app", default=APP, help="the app's loopback address (default %(default)s)")
     ap.add_argument("--out", default=str(ROOT / "audit" / "step-4-screens"))
     ap.add_argument("--no-ask", action="store_true", help="layout and requests only, no model runs")
     ap.add_argument("--cutoff", type=int, default=20, help="timeout banner after this many seconds (page ?cutoff=)")
     a = ap.parse_args()
+    if not a.app.startswith(("http://127.0.0.1:", "http://localhost:")):
+        raise SystemExit("--app must be a loopback address")
+    APP = a.app.rstrip("/")
     sys.stdout.reconfigure(encoding="utf-8")
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
@@ -477,7 +482,7 @@ def main() -> int:
 
     probe = "GET https://example.com/"  # the check's own deliberate internet probe, not a page request
     non_local = [r for r in report["requests"] if r != probe and not (
-        r.split(" ", 1)[1].startswith("http://127.0.0.1:8765/") or r.split(" ", 1)[1].startswith("data:"))]
+        r.split(" ", 1)[1].startswith(APP + "/") or r.split(" ", 1)[1].startswith("data:"))]
     report["non_local_requests"] = non_local
     print(json.dumps(report, indent=2, ensure_ascii=False))
     (out / f"{tag}-report.json").write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")

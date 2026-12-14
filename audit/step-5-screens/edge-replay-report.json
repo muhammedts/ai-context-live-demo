@@ -1,0 +1,221 @@
+{
+  "browser": "edge",
+  "app": "http://127.0.0.1:8766",
+  "requests": [
+    "GET http://127.0.0.1:8766/?cutoff=6",
+    "GET http://127.0.0.1:8766/styles.css",
+    "GET http://127.0.0.1:8766/app.js",
+    "GET http://127.0.0.1:8766/config",
+    "GET http://127.0.0.1:8766/health",
+    "GET http://127.0.0.1:8766/workbook",
+    "GET http://127.0.0.1:8766/recorded",
+    "GET http://127.0.0.1:8766/recorded/20261214-001447-376-context.json",
+    "GET http://127.0.0.1:8766/recorded/20261214-001336-010-lost.json",
+    "GET http://127.0.0.1:8766/recorded/20261214-001230-621-context.json",
+    "GET http://127.0.0.1:8766/recorded/20261214-001134-476-lost.json",
+    "GET http://127.0.0.1:8766/recorded/20261214-001026-017-context.json",
+    "GET http://127.0.0.1:8766/recorded/20261214-000946-696-lost.json",
+    "POST http://127.0.0.1:8766/ask",
+    "GET http://127.0.0.1:8766/health",
+    "POST http://127.0.0.1:8766/ask",
+    "POST http://127.0.0.1:8766/ask",
+    "GET http://127.0.0.1:8766/health",
+    "GET http://127.0.0.1:8766/?cutoff=6",
+    "GET http://127.0.0.1:8766/styles.css",
+    "GET http://127.0.0.1:8766/app.js",
+    "GET http://127.0.0.1:8766/config",
+    "GET http://127.0.0.1:8766/health",
+    "GET http://127.0.0.1:8766/workbook",
+    "GET http://127.0.0.1:8766/recorded",
+    "GET http://127.0.0.1:8766/recorded/20261214-001447-376-context.json",
+    "GET http://127.0.0.1:8766/recorded/20261214-001336-010-lost.json",
+    "GET http://127.0.0.1:8766/recorded/20261214-001230-621-context.json",
+    "GET http://127.0.0.1:8766/recorded/20261214-001134-476-lost.json",
+    "GET http://127.0.0.1:8766/recorded/20261214-001026-017-context.json",
+    "GET http://127.0.0.1:8766/recorded/20261214-000946-696-lost.json",
+    "POST http://127.0.0.1:8766/ask",
+    "GET http://127.0.0.1:8766/health",
+    "GET http://127.0.0.1:8766/health",
+    "GET http://127.0.0.1:8766/health",
+    "GET http://127.0.0.1:8766/health",
+    "GET http://127.0.0.1:8766/health",
+    "GET http://127.0.0.1:8766/health",
+    "GET http://127.0.0.1:8766/health",
+    "GET http://127.0.0.1:8766/health",
+    "GET http://127.0.0.1:8766/health",
+    "GET http://127.0.0.1:8766/health"
+  ],
+  "console": [
+    "log error: Failed to load resource: the server responded with a status of 503 (Service Unavailable)",
+    "log error: Failed to load resource: the server responded with a status of 503 (Service Unavailable)",
+    "log error: Failed to load resource: the server responded with a status of 503 (Service Unavailable)",
+    "log error: Failed to load resource: the server responded with a status of 503 (Service Unavailable)",
+    "log error: Failed to load resource: the server responded with a status of 503 (Service Unavailable)",
+    "log error: Failed to load resource: the server responded with a status of 503 (Service Unavailable)",
+    "log error: Failed to load resource: the server responded with a status of 503 (Service Unavailable)",
+    "log error: Failed to load resource: the server responded with a status of 503 (Service Unavailable)",
+    "log error: Failed to load resource: the server responded with a status of 503 (Service Unavailable)",
+    "log error: Failed to load resource: the server responded with a status of 503 (Service Unavailable)"
+  ],
+  "checks": {
+    "recorded_known": [
+      [
+        "context",
+        "How much did credit notes reduce revenue last quarter?",
+        "2026-12-14T00:14:47+03:00",
+        71.31
+      ],
+      [
+        "lost",
+        "How much did credit notes reduce revenue last quarter?",
+        "2026-12-14T00:13:35+03:00",
+        65.34
+      ],
+      [
+        "context",
+        "How much cash did we collect last quarter?",
+        "2026-12-14T00:12:30+03:00",
+        56.09
+      ],
+      [
+        "lost",
+        "How much cash did we collect last quarter?",
+        "2026-12-14T00:11:34+03:00",
+        68.38
+      ],
+      [
+        "context",
+        "What was our revenue last quarter?",
+        "2026-12-14T00:10:25+03:00",
+        39.23
+      ],
+      [
+        "lost",
+        "What was our revenue last quarter?",
+        "2026-12-14T00:09:46+03:00",
+        36.24
+      ]
+    ],
+    "recordings_in_memory": 6,
+    "banner_with_recording": {
+      "text": "Taking longer than usual · press R to play the recorded run\nPlay recorded run",
+      "button": true,
+      "live": "Taking longer than usual. Press R to play the recorded run."
+    },
+    "replay_started": {
+      "kind": "run",
+      "status": "running",
+      "recorded": true,
+      "mode": "lost",
+      "question": "What was our revenue last quarter?",
+      "seconds": 1.0096000000014902,
+      "stats": "1.0 s",
+      "pill": true,
+      "pill_title": "Recorded on this laptop at 2026-12-14T00:09:46+03:00",
+      "header_badge": true,
+      "answer": null,
+      "error": null
+    },
+    "recorded_fetches_by_r": 0,
+    "live_run_log_end": "cancelled",
+    "replay_wall_seconds": 36.6,
+    "replay_done": {
+      "kind": "run",
+      "status": "done",
+      "recorded": true,
+      "mode": "lost",
+      "question": "What was our revenue last quarter?",
+      "seconds": 36.26,
+      "stats": "7,840 input · 174 output · 8,014 total tokens · 2 steps · 36.3 s",
+      "pill": true,
+      "pill_title": "Recorded on this laptop at 2026-12-14T00:09:46+03:00",
+      "header_badge": true,
+      "answer": "Revenue last quarter was 8,757,851. This covers the period from 2026-07-15 to 2026-10-14 (the previous quarter), calculated by summing the AMT_LC column from the INV_HDR table for all invoices with a document date within that range.",
+      "error": null
+    },
+    "recorded_seconds": 36.24,
+    "compare_lost_card_recorded": true,
+    "compare_recorded_facts": {
+      "shown": [
+        "DOC_DT from 2026-07-15, before 2026-10-15",
+        "INV_HDR"
+      ],
+      "from_recorded_sql": [
+        "DOC_DT from 2026-07-15, before 2026-10-15",
+        "INV_HDR"
+      ]
+    },
+    "overflow_compare": [],
+    "server_free_after_r": {
+      "toast_hidden": true,
+      "running": true
+    },
+    "picker": {
+      "hidden": false,
+      "title": "No recorded run for this question. Recorded in Data + Context:",
+      "items": [
+        "How much did credit notes reduce revenue last quarter?",
+        "How much cash did we collect last quarter?",
+        "What was our revenue last quarter?"
+      ]
+    },
+    "picker_replay_started": {
+      "kind": "run",
+      "status": "running",
+      "recorded": true,
+      "mode": "context",
+      "question": "How much cash did we collect last quarter?",
+      "seconds": 1.6112999999970197,
+      "stats": "1.6 s",
+      "pill": true,
+      "pill_title": "Recorded on this laptop at 2026-12-14T00:12:30+03:00",
+      "header_badge": true,
+      "answer": null,
+      "error": null
+    },
+    "status_with_ollama_stopped": "offline",
+    "question_with_ollama_stopped": {
+      "kind": "error",
+      "recorded": false,
+      "mode": "lost",
+      "question": "what was our  revenue last quarter",
+      "stats": null,
+      "pill": false,
+      "pill_title": null,
+      "header_badge": false,
+      "answer": null,
+      "error": "ollama_down"
+    },
+    "replay_with_ollama_stopped_started": {
+      "kind": "run",
+      "status": "running",
+      "recorded": true,
+      "mode": "lost",
+      "question": "What was our revenue last quarter?",
+      "seconds": 1.0092999999970198,
+      "stats": "1.0 s",
+      "pill": true,
+      "pill_title": "Recorded on this laptop at 2026-12-14T00:09:46+03:00",
+      "header_badge": true,
+      "answer": null,
+      "error": null
+    },
+    "replay_with_ollama_stopped_done": {
+      "kind": "run",
+      "status": "done",
+      "recorded": true,
+      "mode": "lost",
+      "question": "What was our revenue last quarter?",
+      "seconds": 36.26,
+      "stats": "7,840 input · 174 output · 8,014 total tokens · 2 steps · 36.3 s",
+      "pill": true,
+      "pill_title": "Recorded on this laptop at 2026-12-14T00:09:46+03:00",
+      "header_badge": true,
+      "answer": "Revenue last quarter was 8,757,851. This covers the period from 2026-07-15 to 2026-10-14 (the previous quarter), calculated by summing the AMT_LC column from the INV_HDR table for all invoices with a document date within that range.",
+      "error": null
+    },
+    "overflow_final": []
+  },
+  "version": "Edg/159.0.4402.55",
+  "non_local_requests": []
+}

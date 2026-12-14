@@ -150,6 +150,7 @@ kbd {
 .seg__btn kbd { opacity: 0.85; }
 .seg__btn[aria-pressed="true"] kbd { opacity: 1; }
 
+.replay-note { flex: 0 0 auto; margin-right: 10px; padding: 3px 10px; border-radius: 999px; background: var(--offline); color: #fff; font-size: clamp(13px, 0.85vw, 16px); font-weight: 600; white-space: nowrap; }
 .status { display: inline-flex; align-items: center; gap: 8px; margin-right: 6px; color: var(--muted); font-size: clamp(14px, 0.9vw, 17px); white-space: nowrap; }
 /* shape as well as colour: ready = filled dot, loading = ring, offline = square */
 .status__dot { flex: none; width: 12px; height: 12px; border-radius: 50%; border: 3px solid var(--loading); }
