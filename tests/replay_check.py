@@ -28,12 +28,18 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from browser_check import BROWSERS, NO_PROXY, OVERFLOW_JS, Cdp  # noqa: E402
+import yaml  # noqa: E402
+
+
+def load_config() -> dict:
+    return yaml.safe_load((Path(__file__).resolve().parents[1] / "config.yaml").read_text(encoding="utf-8"))
 
 ROOT = Path(__file__).resolve().parents[1]
 Q1 = "What was our revenue last quarter?"
 Q2 = "How much cash did we collect last quarter?"
 # Typed as a presenter might on stage: case, spacing, no question mark. R must still find the run of Q1.
 Q1_TYPED = "what was our  revenue last quarter"
+Q_UNRECORDED = "How many customers do we have?"   # no recording of it exists
 
 LAST_MSG_JS = r"""(() => {
   const s = AssistantUI.state, m = s.messages[s.messages.length - 1];
@@ -159,6 +165,31 @@ def main() -> int:
             "({toast_hidden: document.getElementById('toast').hidden, running: AssistantUI.state.running !== null})")
         cdp.js("document.getElementById('stopBtn').click()")
         cdp.pump(2.0)
+
+        # 3b: a question with no recording: R lists this mode's recorded questions (R3b, Tarek 14 Dec
+        # 2026); clicking one plays it under its own recorded question, with the Recorded run label.
+        type_and_send(cdp, Q_UNRECORDED)
+        cdp.pump(2.0)
+        cdp.js("document.getElementById('stopBtn').click()")
+        cdp.pump(1.5)
+        press(cdp, "r")
+        cdp.pump(0.8)
+        picker = cdp.js("(() => { const p = document.getElementById('picker'); return {hidden: p.hidden, "
+                        "title: (p.querySelector('.picker__title') || {}).textContent, "
+                        "items: [...p.querySelectorAll('.picker__item')].map(b => b.textContent)}; })()")
+        rep["checks"]["picker"] = picker
+        expected = sorted(load_config()["questions"])
+        if picker["hidden"] or sorted(picker["items"]) != expected:
+            raise SystemExit(f"R with no recording did not list the recorded questions: {picker}")
+        cdp.shot(out / f"{tag}-picker-recorded-questions.png")
+        cdp.js(f"[...document.querySelectorAll('.picker__item')].find(b => b.textContent === {json.dumps(Q2)}).click()")
+        cdp.pump(1.5)
+        rep["checks"]["picker_replay_started"] = cdp.js(LAST_MSG_JS)
+        started = rep["checks"]["picker_replay_started"]
+        if not (started["recorded"] and started["pill"] and started["question"] == Q2 and started["mode"] == "context"):
+            raise SystemExit(f"the picked replay is wrong: {started}")
+        cdp.js("document.getElementById('stopBtn').click()")
+        cdp.pump(1.5)
 
         # 4: Ollama stopped: the question fails, R still plays the saved run
         if a.stop_ollama_pid:

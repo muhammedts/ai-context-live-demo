@@ -846,6 +846,11 @@ made mode 2 longer and slower than mode 1). Decision card: "Semantic layer repla
 
 Mode 2 prompt measured by Ollama (system + question + tool): 1,195 tokens, against mode 1's 1,229.
 
+> Correction (14 December 2026, review item R9): the logs of the 20 runs below do not show 1,195.
+> Their first-step `prompt_eval_count` is 1,229 in **both** modes (mode 2's system text is 3,107
+> characters, mode 1's 1,798; Qwen counts each digit of the sample rows as a token). With the data
+> estate the first step is 3,858 tokens in mode 1 and 1,313 in mode 2 (`audit\estate-measurement.md`).
+
 ### Measured (20 + 12 live runs, tray Ollama 11434, `qwen3.5:4b`, settings unchanged)
 
 ```powershell

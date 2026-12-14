@@ -296,7 +296,7 @@ def main() -> int:
         cdp.pump(3)
         report["internet_probe"] = cdp.js(
             "fetch('https://example.com/', {mode: 'no-cors'}).then(() => 'REACHED', e => 'blocked: ' + e.message)")
-        report["states"]["health"] = cdp.js("[document.getElementById('statusText').textContent, document.getElementById('modelName').textContent, document.getElementById('sampleNote').hidden]")
+        report["states"]["health"] = cdp.js("[document.getElementById('statusText').textContent, document.getElementById('modelName').textContent, document.getElementById('sampleNote') === null]")
         report["states"]["empty"] = cdp.js("[document.querySelectorAll('.chip').length, document.querySelector('.empty__hint') && document.querySelector('.empty__hint').textContent]")
         cases = json.loads((ROOT / "tests" / "question_match_cases.json").read_text(encoding="utf-8"))
         report["states"]["question_match_wrong"] = cdp.js(
@@ -304,6 +304,13 @@ def main() -> int:
             " for (const g of [c, c.apostrophes]) { for (const q of g.match) if (n(q) !== n(g.recorded)) bad.push('should match: ' + q);"
             " for (const q of g.no_match) if (n(q) === n(g.recorded)) bad.push('should not match: ' + q); } return bad; })()")
         cdp.shot(out / f"{tag}-1920x1080-empty.png")
+        # Answers: `code` and **bold** become elements; anything else, markup included, stays text.
+        report["states"]["rich_text"] = cdp.js("""(() => { const d = document.createElement('div');
+          AssistantUI.setRichText(d, 'Sum of `AMT_LC` is **9,200,000** <b>x</b> `a` ** **');
+          return d.innerHTML; })()""")
+        if report["states"]["rich_text"] != ("Sum of <code>AMT_LC</code> is <strong>9,200,000</strong> "
+                                             "&lt;b&gt;x&lt;/b&gt; <code>a</code> ** **"):
+            raise SystemExit(f"answer rendering is wrong: {report['states']['rich_text']}")
         report["overflow"]["1920 empty"] = cdp.js(OVERFLOW_JS)
 
         since = time.time()
@@ -315,12 +322,26 @@ def main() -> int:
             cdp.pump(2)
             report["states"]["stop"] = cdp.js("(() => { const m = AssistantUI.state.messages.slice(-1)[0]; return [m.status, m.stats.textContent, AssistantUI.state.running === null]; })()")
             cdp.shot(out / f"{tag}-1920x1080-stopped.png")
+            # Arrow Up in the empty box brings back the last question; in a box with text it does nothing.
+            cdp.js("document.getElementById('question').value = ''; document.getElementById('question').focus()")
+            cdp.key("ArrowUp", "ArrowUp", 38)
+            recalled = cdp.js("document.getElementById('question').value")
+            cdp.call("Input.insertText", text=" more")
+            cdp.key("ArrowUp", "ArrowUp", 38)
+            kept = cdp.js("document.getElementById('question').value")
+            report["states"]["arrow_up"] = [recalled, kept]
+            if recalled != QUESTIONS[0] or kept != QUESTIONS[0] + " more":
+                raise SystemExit(f"Arrow Up recall is wrong: {report['states']['arrow_up']}")
+            cdp.js("document.getElementById('question').value = ''; 'cleared'")
             # Busy: another client holds the server (a real POST /ask), then the page asks.
             cdp.js("window.__other = new AbortController(); fetch('/ask', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({question: 'What was our revenue last quarter?', mode: 'context'}), signal: window.__other.signal}).catch(() => {}); 'sent'")
             cdp.pump(1.5)
             ask_by_keyboard(cdp, q)
             cdp.pump(1.0)
-            report["states"]["busy"] = cdp.js("[document.getElementById('toast').hidden, document.getElementById('toastText').textContent]")
+            report["states"]["busy"] = cdp.js("[document.getElementById('toast').hidden, document.getElementById('toastText').textContent, document.getElementById('question').value]")
+            if report["states"]["busy"][2] != q:
+                raise SystemExit(f"a busy reply did not give the question back: {report['states']['busy']}")
+            cdp.js("document.getElementById('question').value = ''; 'cleared'")
             cdp.shot(out / f"{tag}-1920x1080-busy.png")
             cdp.js("window.__other.abort(); 'aborted'")
             cdp.pump(2.5)
@@ -368,6 +389,10 @@ def main() -> int:
         cdp.pump(0.6)
         cdp.shot(out / f"{tag}-1920x1080-compare.png")
         report["overflow"]["1920 compare"] = cdp.js(OVERFLOW_JS)
+        # New tokens stay in logs and reports, never on screen (Tarek, 14 Dec 2026, review item R7).
+        report["states"]["new_tokens_on_screen"] = cdp.js("/\\bnew (tokens|\\(not from cache\\))/i.test(document.body.innerText)")
+        if report["states"]["new_tokens_on_screen"]:
+            raise SystemExit("the page shows new tokens")
         cdp.js("document.getElementById('dataBtn').click()")
         cdp.pump(1.0)
         report["states"]["data_view"] = cdp.js("[document.getElementById('dataFile').textContent, document.querySelectorAll('#sheetTabs .tab').length, document.getElementById('sheetFoot').textContent]")

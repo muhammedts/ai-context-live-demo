@@ -21,7 +21,7 @@ One local web page that looks like any other AI chat tool: a generic "AI Assista
 | | Mode 1: Data only | Mode 2: Data + Context |
 | --- | --- | --- |
 | Shown after | Slide 12 | Slide 13 |
-| The model receives | The data sheets only | The data sheets plus the context sheets |
+| The model receives | The raw schema: every data table's name, columns, types and three sample rows | The semantic layer built from the context sheets, in place of the raw schema (decision of 13 December 2026). Measured first-step prompt on the estate workbook: 3,858 tokens in mode 1, 1,313 in mode 2 |
 | Behavior | Not scripted. It may pick a number, ask what revenue means, or reach the right figure and state its assumptions. | Must answer SAR 9.2M in net invoiced sales for July to September 2026, calculated as invoices minus credit notes |
 
 The two modes are a switch in the header (keys 1 and 2). Every answer carries a tag with its mode. The page has:
@@ -80,7 +80,7 @@ The model's SQL is untrusted input, so the limits are part of the acceptance cri
 | Part | Choice | Why |
 | --- | --- | --- |
 | Local app | Python 3.11 or newer, FastAPI, one file | Small, and easy for Codex to audit |
-| Data engine | DuckDB, in memory, read-only | Reads Excel through pandas and openpyxl, fast SQL, no server |
+| Data engine | DuckDB, in memory, read-only | Reads Excel with openpyxl (values exactly as stored), fast SQL, no server |
 | Web page | One HTML file with plain JavaScript and CSS | No build step, no downloads from the internet at show time |
 | Model link | Ollama `/api/chat` with streaming and one tool, `run_sql` | Returns token counts for every call |
 
@@ -91,10 +91,9 @@ All files live in `D:\Cowork\RC_events\Modern Data Platforms Building an AI-Read
 | `PLAN.md` | This plan, for Claude Code and Codex to read |
 | `config.yaml` | Model name, step limit, demo date, port |
 | `app\server.py` | Routes, the question loop, token totals |
-| `app\workbook.py` | Loads the Excel file, builds the schema text (mode 1), the semantic layer (mode 2) and the context text (the page's workbook view) |
-| `app\prompts.py` | The two system prompts |
-| `web\index.html`, `web\style.css`, `web\app.js` | The page |
-| `web\assets\` | `graduate.png`, `graduate_happy.png`, Royal Cyber logo |
+| `app\workbook.py` | Loads the Excel file, builds the schema text (mode 1) and the semantic layer (mode 2) |
+| `app\prompts.py` | One system prompt template and one tool definition for both modes; only the data block differs |
+| `web\index.html`, `web\styles.css`, `web\app.js` | The page (no image assets) |
 | `data\demo_data.xlsx` | The workbook |
 | `data\make_demo_data.py` | Rebuilds the sample workbook |
 | `replay\` | Saved good runs for the fallback |

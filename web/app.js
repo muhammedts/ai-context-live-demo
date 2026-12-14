@@ -52,9 +52,8 @@
     recorded: []                           // real saved runs R may replay, from GET /recorded (step 5)
   };
   /* ======================================================================
-   * 2. PLAYER. Replays events on timers. clock "real": the page's own
-   *    stopwatch is the time shown. clock "recorded": the run's recorded
-   *    time is shown.
+   * 2. PLAYER. Replays a recorded run's events on timers; the time shown is
+   *    the run's recorded time.
    * ==================================================================== */
   function play(events, opts) {
     var speed = opts.speed || 1;
@@ -63,16 +62,12 @@
     function real() { return (performance.now() - t0) / 1000; }
     var timers = events.map(function (item) {
       return setTimeout(function () {
-        var ev = item.ev;
-        if (opts.clock === 'real' && typeof ev.seconds === 'number' && ev.type !== 'step') {
-          ev = Object.assign({}, ev, { seconds: real() });
-        }
-        opts.emit(ev);
+        opts.emit(item.ev);
       }, (item.at / speed) * 1000);
     });
     return {
       cancel: function () { timers.forEach(clearTimeout); },
-      seconds: function () { return opts.clock === 'recorded' ? Math.min(real() * speed, end) : real(); }
+      seconds: function () { return Math.min(real() * speed, end); }
     };
   }
 
@@ -306,8 +301,19 @@
     });
     return best;
   }
+  // The model writes a little Markdown: `code` and **bold**. Shown as such, built from text nodes only
+  // (never innerHTML), so nothing in an answer can become markup.
+  function setRichText(node, text) {
+    node.textContent = '';
+    String(text).split(/(`[^`\n]+`|\*\*[^*\s][^*\n]*\*\*)/).forEach(function (part) {
+      if (!part) return;
+      if (part.length > 2 && part[0] === '`' && part[part.length - 1] === '`') node.appendChild(el('code', null, part.slice(1, -1)));
+      else if (part.length > 4 && part.slice(0, 2) === '**' && part.slice(-2) === '**') node.appendChild(el('strong', null, part.slice(2, -2)));
+      else node.appendChild(document.createTextNode(part));
+    });
+  }
   function renderAnswer(m) {
-    m.answerText.textContent = currentText(m);
+    setRichText(m.answerText, currentText(m));
     m.answerText.classList.toggle('answer--none', !!m.noAnswer);
     m.cursor.hidden = m.status !== 'running';
   }
@@ -317,9 +323,9 @@
     var parts = [];
     if (m.status === 'stopped') parts.push('Stopped');
     if (m.status === 'done' && STOP_LABELS[m.stopReason]) parts.push(STOP_LABELS[m.stopReason]);
+    // New tokens (not served from the prompt cache) stay in the logs and reports, not on screen (R7).
     if (m.tokens && m.tokens.total) {
       parts.push(fmt(m.tokens.input) + ' input', fmt(m.tokens.output) + ' output', fmt(m.tokens.total) + ' total tokens');
-      if (typeof m.tokens.new === 'number') parts.push(fmt(m.tokens.new) + ' new (not from cache)');
     }
     if (m.modelSteps) parts.push(m.modelSteps + (m.modelSteps === 1 ? ' step' : ' steps'));
     parts.push(m.seconds.toFixed(1) + ' s');
@@ -410,7 +416,6 @@
     clearTimeout(state.toastTimer);
     if (!sticky) state.toastTimer = setTimeout(function () { ui.toast.hidden = true; }, 2600);
   }
-  function syncSample() { ui.sampleNote.hidden = true; }   // live page: never sample data
   function setTheme(name) {
     document.documentElement.dataset.theme = name;
     ui.themeBtn.setAttribute('aria-label', name === 'dark' ? 'Switch to light theme' : 'Switch to dark theme');
@@ -437,7 +442,8 @@
         return;
       }
       card.appendChild(el('div', 'card__question', r.question));
-      var ans = el('div', 'card__answer', r.answer);
+      var ans = el('div', 'card__answer');
+      setRichText(ans, r.answer);
       var more = el('button', 'card__more');
       more.type = 'button';
       function sync() {
@@ -451,7 +457,6 @@
       card.appendChild(ans); card.appendChild(more);
       var nums = el('div', 'card__nums');
       var blocks = [[fmt(r.total), 'total tokens']];
-      if (r.newTokens !== null && r.newTokens !== undefined) blocks.push([fmt(r.newTokens), 'new tokens']);
       blocks.push([String(r.steps), r.steps === 1 ? 'step' : 'steps'], [r.seconds.toFixed(1), 'seconds']);
       blocks.forEach(function (p) {
         var b = el('div', 'num-block');
@@ -554,7 +559,11 @@
         finish(m, ev);
         return;
       case 'error':
-        if (ev.code === 'busy') { endRun(m); m.status = 'replaced'; removeMessage(m); toast('An answer is still running'); return; }
+        if (ev.code === 'busy') {
+          endRun(m); m.status = 'replaced'; removeMessage(m); toast('An answer is still running');
+          if (!ui.question.value) { ui.question.value = m.question; autoGrow(); }   // the typed question is not lost
+          return;
+        }
         if (ev.code === 'cancelled') { markStopped(m); return; }
         endRun(m);
         if (ev.code === 'ollama_down' || ev.code === 'model_missing') refreshHealth();
@@ -586,7 +595,7 @@
     m.toolOpen = false;
     endRun(m);
     if (ui.status.dataset.state !== 'ready') refreshHealth();   // an answer arrived: ask the server again
-    state.last[m.mode] = { question: m.question, answer: m.answer, total: ev.total || 0, newTokens: (typeof ev.new === 'number' ? ev.new : null), steps: ev.steps || 0, seconds: m.seconds, recorded: m.recorded, savedAt: m.savedAt };
+    state.last[m.mode] = { question: m.question, answer: m.answer, total: ev.total || 0, steps: ev.steps || 0, seconds: m.seconds, recorded: m.recorded, savedAt: m.savedAt };
     renderRun(m);
     if (!ui.compare.hidden) renderCompare();
     announce('Answer ready');
@@ -609,7 +618,7 @@
 
   // A recorded run (step 5): its saved real events replayed at the recorded speed.
   function startRecorded(m, events) {
-    return play(events, { speed: DEMO.config.replaySpeed, clock: 'recorded', emit: function (ev) { handleEvent(m, ev); } });
+    return play(events, { speed: DEMO.config.replaySpeed, emit: function (ev) { handleEvent(m, ev); } });
   }
 
   // A live run: POST /ask and read the server-sent events. Returns { cancel, seconds }:
@@ -681,8 +690,10 @@
     if (state.running) { toast('An answer is still running'); return; }
     var mode = (opts && opts.mode) || state.mode;
     state.pinned = true;
+    hidePicker();
     var m = createRun(question, mode, false);
     state.running = m;
+    state.lastAsked = question;              // Arrow Up in an empty box brings it back (same words, other mode)
     ui.question.value = '';
     autoGrow();
     setComposer();
@@ -732,10 +743,47 @@
     var target = recordedTarget();
     if (!target) return;
     var rec = findRecorded(target.mode, target.question);
-    if (!rec) { toast('No recorded run for this question'); return; }
-    // Ending the live run aborts its request; the server then cancels the model (step 5).
-    if (target.kind === 'run') { endRun(target); target.status = 'replaced'; }
-    removeMessage(target);
+    if (!rec) { showPicker(target.mode); return; }
+    startReplay(target, rec);
+  }
+
+  // No recorded run for the typed question: list this mode's recorded questions to click (R3b, Tarek
+  // 14 Dec 2026). The chosen replay shows its own recorded question, never the typed one.
+  function showPicker(mode) {
+    var seen = {}, recs = (DEMO.recorded || []).filter(function (r) {
+      var k = normQuestion(r.question);
+      if (r.mode !== mode || seen[k]) return false;
+      seen[k] = true;
+      return true;
+    });
+    if (!recs.length) { toast('No recorded run for this question'); return; }
+    ui.toast.hidden = true;
+    ui.picker.textContent = '';
+    ui.picker.appendChild(el('div', 'picker__title', 'No recorded run for this question. Recorded in ' + modeLabel(mode) + ':'));
+    recs.forEach(function (rec) {
+      var b = el('button', 'picker__item', rec.question);
+      b.type = 'button';
+      b.addEventListener('click', function () {
+        hidePicker();
+        var t = recordedTarget();
+        if (state.running && !t) return;                 // a recorded run is already playing
+        startReplay(t, rec);
+      });
+      ui.picker.appendChild(b);
+    });
+    ui.picker.hidden = false;
+    announce('No recorded run for this question. Pick a recorded question.');
+    ui.picker.querySelector('button').focus();
+  }
+  function hidePicker() { ui.picker.hidden = true; ui.picker.textContent = ''; }
+
+  function startReplay(target, rec) {
+    hidePicker();
+    if (target) {
+      // Ending the live run aborts its request; the server then cancels the model (step 5).
+      if (target.kind === 'run') { endRun(target); target.status = 'replaced'; }
+      removeMessage(target);
+    }
     state.pinned = true;
     var m = createRun(rec.question, rec.mode, true, rec.saved_at);
     state.running = m;
@@ -797,7 +845,8 @@
   function onKey(e) {
     var dataOpen = !ui.dataOverlay.hidden;
     if (e.key === 'Escape') {
-      if (dataOpen) { setData(false); e.preventDefault(); }
+      if (!ui.picker.hidden) { hidePicker(); e.preventDefault(); }
+      else if (dataOpen) { setData(false); e.preventDefault(); }
       else if (!ui.compare.hidden) { setCompare(false); e.preventDefault(); }
       return;
     }
@@ -841,7 +890,7 @@
   function init() {
     ['top', 'recordedBadge', 'replayNote', 'modeSwitch', 'status', 'statusText', 'compareBtn', 'dataBtn', 'themeBtn', 'scroll', 'thread',
       'empty', 'toast', 'toastText', 'composer', 'composerBox', 'question', 'sendBtn', 'stopBtn', 'modelName',
-      'sampleNote', 'compare', 'compareClose', 'cards', 'dataOverlay', 'dataDialog', 'dataFile', 'dataClose', 'sheetTabs',
+      'picker', 'compare', 'compareClose', 'cards', 'dataOverlay', 'dataDialog', 'dataFile', 'dataClose', 'sheetTabs',
       'sheetPanel', 'sheetFoot', 'live', 'playRecordedBtn'].forEach(function (id) { ui[id] = $(id); });
     ui.banner = $('timeoutBanner');
     ui.bannerReplay = $('bannerReplay');
@@ -851,7 +900,6 @@
     if (Number(params.get('cutoff')) > 0) DEMO.config.cutoffSeconds = Number(params.get('cutoff'));
 
     ui.modelName.textContent = 'Local model';
-    syncSample();
     setHealth(DEMO.health);
     setMode(params.get('mode') === 'context' ? 'context' : 'lost');
     refreshHealth();
@@ -877,6 +925,12 @@
     ui.composer.addEventListener('submit', function (e) { e.preventDefault(); ask(ui.question.value); });
     ui.question.addEventListener('keydown', function (e) {
       if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); ask(ui.question.value); }
+      else if (e.key === 'ArrowUp' && !ui.question.value && state.lastAsked) {
+        e.preventDefault();
+        ui.question.value = state.lastAsked;
+        autoGrow();
+        ui.question.setSelectionRange(ui.question.value.length, ui.question.value.length);
+      }
     });
     ui.question.addEventListener('input', autoGrow);
     ui.scroll.addEventListener('scroll', function () {
@@ -888,12 +942,13 @@
     pin();
   }
 
-  // Hooks: step 5 hands real saved runs to setRecorded; checks read state.
+  // Hooks for the checks: they read state, and call loadRecorded and playRecorded.
   window.AssistantUI = {
     DEMO: DEMO,
     state: state,
     loadRecorded: loadRecorded,
     normQuestion: normQuestion,
+    setRichText: setRichText,
     playRecorded: playRecorded
   };
 
