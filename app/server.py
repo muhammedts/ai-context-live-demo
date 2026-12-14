@@ -516,6 +516,18 @@ def workbook():
     return {"file": demo.workbook_path.name, "sheets": sheets}
 
 
+@app.get("/config")
+def config():
+    """What the page shows that comes from config.yaml (review item C3: one source of truth). The
+    rehearsal questions are left out on purpose: the page never suggests a question."""
+    cfg = STATE.demo.cfg if STATE.demo is not None else load_config()
+    page = cfg.get("page") or {}
+    labels = page.get("mode_labels") or {}
+    return {"model": cfg["model"], "cutoff_seconds": cfg["stage_cutoff_seconds"],
+            "replay_speed": page.get("replay_speed", 1), "placeholder": page.get("placeholder", ""),
+            "modes": [{"id": m, "label": labels.get(m, m)} for m in ("lost", "context")]}
+
+
 @app.get("/prompts")
 def prompts():
     """Each mode's exact system prompt, from the same function the question loop uses, and the one

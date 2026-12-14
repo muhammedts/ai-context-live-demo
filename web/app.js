@@ -23,9 +23,11 @@
    * ==================================================================== */
   var DEMO = {
     config: {
-      model: '',                           // filled from GET /health
-      cutoffSeconds: 120,                  // config.yaml stage_cutoff_seconds: after this the timeout banner appears
-      replaySpeed: 1                       // recorded runs replay at their recorded speed (step 5)
+      // Filled from GET /config (config.yaml, review item C3) before the page starts; nothing here is a default.
+      model: '',
+      cutoffSeconds: null,                 // stage_cutoff_seconds: after this the timeout banner appears
+      replaySpeed: null,                   // recorded runs play at their recorded speed
+      placeholder: ''
     },
     health: { ok: false, ollama: false, pulled: false, loaded: false },
     modes: [
@@ -398,7 +400,7 @@
     var busy = !!state.running;
     if (busy && document.activeElement === ui.question) ui.question.blur();   // so 1, 2 and R work during a run
     ui.question.disabled = busy;
-    ui.question.placeholder = busy ? 'An answer is running…' : 'Ask about invoices, credit notes, bank receipts or customers';
+    ui.question.placeholder = busy ? 'An answer is running…' : DEMO.config.placeholder;
     ui.sendBtn.hidden = busy;
     ui.stopBtn.hidden = !busy;
     ui.composerBox.classList.toggle('composer__box--busy', busy);
@@ -938,5 +940,23 @@
     playRecorded: playRecorded
   };
 
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
+  // The page starts once it has the settings from config.yaml (GET /config); the page and the API
+  // come from the same local server, so a failure is retried until it answers.
+  function applyConfig(cfg) {
+    DEMO.config.model = cfg.model;
+    DEMO.config.cutoffSeconds = cfg.cutoff_seconds;
+    DEMO.config.replaySpeed = cfg.replay_speed;
+    DEMO.config.placeholder = cfg.placeholder;
+    cfg.modes.forEach(function (m) {
+      DEMO.modes.forEach(function (d) { if (d.id === m.id) d.label = m.label; });
+      var btn = document.querySelector('.seg__btn[data-mode="' + m.id + '"]');
+      if (btn && btn.firstChild && btn.firstChild.nodeType === 3) btn.firstChild.nodeValue = m.label + ' ';
+    });
+  }
+  function start() {
+    fetch('/config').then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+      .then(function (cfg) { applyConfig(cfg); init(); })
+      .catch(function () { setTimeout(start, 1000); });
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 })();

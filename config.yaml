@@ -11,6 +11,11 @@ questions:
   - How much cash did we collect last quarter?
   - How much did credit notes reduce revenue last quarter?
 stage_cutoff_seconds: 120  # Tarek's decision 13 Dec 2026 (was 60 on 12 Dec): warm answer must finish within 120 s, else press R (replay)
+# The page reads these through GET /config (review item C3). Not answer-shaping.
+page:
+  placeholder: Ask about invoices, credit notes, bank receipts or customers   # the composer's hint for this workbook
+  mode_labels: {lost: Data only, context: Data + Context}
+  replay_speed: 1          # recorded runs play at their recorded speed (Tarek, 14 Dec 2026: no faster replay)
 
 options:                   # sent to Ollama /api/chat as "options"
   temperature: 0

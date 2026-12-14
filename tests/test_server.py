@@ -311,3 +311,12 @@ def test_demo_reports_context_rows_that_match_no_data(tmp_path, capsys):
     finally:
         demo.close()
     assert "context row left out of the semantic layer: ctx_columns: column T1.B_AMTX is not in the data" in err
+
+
+def test_config_serves_the_page_settings_from_config_yaml_and_no_questions(client):
+    cfg = server.load_config()
+    body = client.get("/config").json()
+    assert body["cutoff_seconds"] == cfg["stage_cutoff_seconds"] and body["model"] == cfg["model"]
+    assert body["placeholder"] == cfg["page"]["placeholder"] and body["replay_speed"] == cfg["page"]["replay_speed"]
+    assert [m["label"] for m in body["modes"]] == ["Data only", "Data + Context"]
+    assert not any(q in str(body) for q in cfg["questions"])   # the page never suggests a question
