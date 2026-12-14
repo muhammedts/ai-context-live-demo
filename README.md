@@ -147,6 +147,12 @@ rows both modes see. To use your own workbook, put the `.xlsx` path in `config.y
 `workbook:` (or replace `data\demo_data.xlsx`), keep one header row per sheet, and name your
 glossary sheets `ctx_...`. Formulas must have saved results (open and save the file in Excel).
 
+How mode 2's semantic layer reads the context sheets: a ctx_ sheet whose header has `TABLE_NAME` and
+`COLUMN_NAME` describes columns, one with `TABLE_NAME` only describes tables, and any other ctx_ sheet
+becomes a short list. Names match the data case-insensitively. A row that names a table or column the
+data does not have is left out, and the app says so at start ("context row left out of the semantic
+layer: …"), so a typo never passes silently.
+
 ## Key decisions
 
 - **Setup scope:** only the Ollama install and its model store (and later Git for Windows) live

@@ -296,6 +296,14 @@ def main() -> int:
         cdp.pump(3)
         report["internet_probe"] = cdp.js(
             "fetch('https://example.com/', {mode: 'no-cors'}).then(() => 'REACHED', e => 'blocked: ' + e.message)")
+        # Settings come from GET /config (config.yaml); ?cutoff= still overrides the banner time for this check.
+        served = json.loads(NO_PROXY.open(APP + "/config", timeout=10).read())
+        report["states"]["config"] = cdp.js("[AssistantUI.DEMO.config.placeholder, document.getElementById('question').placeholder, "
+                                            "AssistantUI.DEMO.config.cutoffSeconds, AssistantUI.DEMO.config.replaySpeed, "
+                                            "[...document.querySelectorAll('.seg__btn')].map(b => b.firstChild.nodeValue.trim())]")
+        if report["states"]["config"] != [served["placeholder"], served["placeholder"], a.cutoff, served["replay_speed"],
+                                          [m["label"] for m in served["modes"]]]:
+            raise SystemExit(f"the page did not take its settings from /config: {report['states']['config']}")
         report["states"]["health"] = cdp.js("[document.getElementById('statusText').textContent, document.getElementById('modelName').textContent, document.getElementById('sampleNote') === null]")
         report["states"]["empty"] = cdp.js("[document.querySelectorAll('.chip').length, document.querySelector('.empty__hint') && document.querySelector('.empty__hint').textContent]")
         cases = json.loads((ROOT / "tests" / "question_match_cases.json").read_text(encoding="utf-8"))
