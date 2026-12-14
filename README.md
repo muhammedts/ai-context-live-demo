@@ -123,15 +123,16 @@ in step 5.
 | Path | What |
 | --- | --- |
 | `PLAN.md` | The specification |
-| `config.yaml` | Model, settings, step limit, demo date, port, stage cutoff |
+| `config.yaml` | Model, settings, step limit, demo date, port, stage cutoff, the page's texts (`page:`) |
 | `app\workbook.py` | Loads the workbook into an in-memory DuckDB; builds the schema text and the context text |
 | `app\prompts.py` | The one shared system prompt and the `run_sql` tool |
-| `app\sqltool.py` | The SQL boundary: one read-only SELECT, workbook tables only, 200 rows, 5 s timeout, separate process |
-| `app\server.py` | The question loop and the local API (`/ask` streaming, `/health`, `/workbook`), 127.0.0.1 only |
+| `app\sqltool.py` | The SQL boundary: one read-only SELECT, workbook tables only, 200 rows, 5 s timeout, separate process; also the tables and date filters each query used, from DuckDB's parser (shown on the page) |
+| `app\server.py` | The question loop and the local API (`/ask` streaming, `/health`, `/workbook`, `/config`, `/prompts`), 127.0.0.1 only |
 | `app\ask.py` | Command-line version of one question |
 | `web\` | The page (plain HTML, CSS, JavaScript; no internet) |
 | `data\demo_data.xlsx`, `data\make_demo_data.py` | The workbook and its deterministic generator |
 | `tests\` | Tests, the scorer, run and log checkers, browser and network checks |
+| `.github\workflows\tests.yml` | GitHub runs the offline test suite on Windows on every push |
 | `audit\` | Build notes, Codex reports, run tables, screenshots, parent-folder baselines |
 | `runs\` | One JSON-lines log per question (not in Git) |
 

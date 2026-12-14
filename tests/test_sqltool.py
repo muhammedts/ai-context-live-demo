@@ -212,3 +212,43 @@ def test_data_is_unchanged_after_all_attempts(worker):
 def test_sql_errors_go_back_to_the_model_briefly(worker):
     result, _ = worker.run("SELECT NO_SUCH_COLUMN FROM INV_HDR")
     assert not result.ok and result.text.startswith("Query failed: ") and len(result.text) < 400
+
+
+def test_sql_facts_names_tables_and_date_ranges_as_written():
+    from app.sqltool import sql_facts
+    T = ["INV_HDR", "CN_HDR", "RCPT"]
+    assert sql_facts("SELECT SUM(AMT_LC) FROM INV_HDR WHERE DOC_DT >= DATE '2026-07-01' AND DOC_DT < '2026-10-01'", T) == \
+        {"tables": ["INV_HDR"], "periods": ["DOC_DT from 2026-07-01, before 2026-10-01"], "periods_complete": True}
+    assert sql_facts("SELECT (SELECT SUM(AMT_LC) FROM INV_HDR WHERE DOC_DT BETWEEN '2026-07-01' AND '2026-09-30') - "
+                     "(SELECT SUM(AMT_LC) FROM CN_HDR WHERE DOC_DT BETWEEN '2026-07-01' AND '2026-09-30')", T) == \
+        {"tables": ["INV_HDR", "CN_HDR"], "periods": ["DOC_DT from 2026-07-01 to 2026-09-30"], "periods_complete": True}
+    assert sql_facts("SELECT SUM(AMT_LC) FROM RCPT WHERE '2026-07-01' <= VAL_DT AND VAL_DT <= CAST('2026-09-30' AS DATE)", T)[
+        "periods"] == ["VAL_DT from 2026-07-01 to 2026-09-30"]
+    assert sql_facts("DROP TABLE INV_HDR", T) == {"tables": [], "periods": [], "periods_complete": True}
+    assert sql_facts("SELECT SUM(AMT_LC) FROM INV_HDR", T)["periods_complete"] is True        # really no date filter
+
+
+def test_sql_facts_never_states_a_period_it_did_not_read_exactly():
+    """Review findings on R1: OR, NOT, CASE, date functions, intervals and repeated bounds are flagged, not guessed."""
+    from app.sqltool import sql_facts
+    T = ["INV_HDR", "CN_HDR"]
+    flagged = [
+        "SELECT SUM(CASE WHEN DOC_DT >= '2026-07-01' AND DOC_DT < '2026-10-01' THEN AMT_LC END) FROM INV_HDR",
+        "SELECT SUM(AMT_LC) FROM INV_HDR WHERE NOT (DOC_DT >= '2026-07-01')",
+        "SELECT SUM(AMT_LC) FROM INV_HDR WHERE DOC_DT NOT BETWEEN '2026-07-01' AND '2026-09-30'",
+        "SELECT SUM(AMT_LC) FROM INV_HDR WHERE DOC_DT < '2025-01-01' OR DOC_DT >= '2026-01-01'",
+        "SELECT SUM(AMT_LC) FROM INV_HDR WHERE YEAR(DOC_DT) = 2026 AND QUARTER(DOC_DT) = 3",
+        "SELECT SUM(AMT_LC) FROM INV_HDR WHERE date_trunc('quarter', DOC_DT) = DATE '2026-07-01'",
+        "SELECT SUM(AMT_LC) FROM INV_HDR WHERE DOC_DT >= DATE '2026-10-01' - INTERVAL 3 MONTH AND DOC_DT < DATE '2026-10-01'",
+        "SELECT SUM(AMT_LC) FROM INV_HDR WHERE DOC_DT >= '2026-07-01' AND DOC_DT >= '2026-08-01'",
+    ]
+    for q in flagged:
+        assert sql_facts(q, T)["periods_complete"] is False, q
+    union = sql_facts("SELECT SUM(AMT_LC) FROM INV_HDR WHERE DOC_DT BETWEEN '2026-04-01' AND '2026-06-30' UNION ALL "
+                      "SELECT SUM(AMT_LC) FROM INV_HDR WHERE DOC_DT BETWEEN '2026-07-01' AND '2026-09-30'", T)
+    assert union["periods"] == ["DOC_DT from 2026-04-01 to 2026-06-30", "DOC_DT from 2026-07-01 to 2026-09-30"]
+    join = sql_facts("SELECT SUM(o.AMT_LC) FROM INV_HDR o JOIN CN_HDR i ON o.CUST_ID = i.CUST_ID "
+                     "WHERE o.DOC_DT >= '2026-07-01' AND i.DOC_DT < '2026-10-01'", T)
+    assert join["periods"] == ["o.DOC_DT from 2026-07-01", "i.DOC_DT before 2026-10-01"]
+    ts = sql_facts("SELECT SUM(AMT_LC) FROM INV_HDR WHERE DOC_DT >= '2026-07-01'::DATE AND DOC_DT <= '2026-09-30 23:59:59'", T)
+    assert ts == {"tables": ["INV_HDR"], "periods": ["DOC_DT from 2026-07-01 to 2026-09-30 23:59:59"], "periods_complete": True}

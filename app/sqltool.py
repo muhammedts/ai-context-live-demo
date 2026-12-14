@@ -183,6 +183,129 @@ def summarize(tree: dict, tables: list[str]) -> str:
     return line
 
 
+_DATE_TEXT = re.compile(r"\d{4}-\d{2}-\d{2}(?:[ T]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)?")
+_DATE_TYPES = ("DATE", "TIMESTAMP", "TIMESTAMPTZ", "TIMESTAMP_S", "TIMESTAMP_MS", "TIMESTAMP_NS", "INTERVAL")
+_DATE_FUNCTIONS = {"year", "quarter", "month", "day", "week", "weekofyear", "yearweek", "dayofyear", "dayofmonth",
+                   "date_trunc", "datetrunc", "date_part", "datepart", "extract", "strftime", "strptime", "last_day",
+                   "date_diff", "datediff", "date_sub", "date_add", "make_date", "current_date", "today", "now",
+                   "to_timestamp", "epoch", "monthname", "dayname", "time_bucket", "age"}
+_LOWER = {"COMPARE_GREATERTHANOREQUALTO": "from", "COMPARE_GREATERTHAN": "after"}
+_UPPER = {"COMPARE_LESSTHANOREQUALTO": "to", "COMPARE_LESSTHAN": "before"}
+_FLIP = {"COMPARE_GREATERTHANOREQUALTO": "COMPARE_LESSTHANOREQUALTO", "COMPARE_GREATERTHAN": "COMPARE_LESSTHAN",
+         "COMPARE_LESSTHANOREQUALTO": "COMPARE_GREATERTHANOREQUALTO", "COMPARE_LESSTHAN": "COMPARE_GREATERTHAN"}
+
+
+def _unwrap(node):
+    """The node under any casts, and the cast nodes passed on the way."""
+    casts = []
+    while isinstance(node, dict) and node.get("class") == "CAST":
+        casts.append(node)
+        node = node.get("child")
+    return node, casts
+
+
+def _date_literal(node) -> tuple[str, list] | None:
+    """A constant (or a cast of one) whose text is a date or date-time, with the nodes it is made of."""
+    inner, casts = _unwrap(node)
+    if not isinstance(inner, dict) or inner.get("class") != "CONSTANT":
+        return None
+    lit = inner.get("literal") or {}
+    value = str(lit.get("text", lit.get("value", "")))
+    return (value, casts + [inner]) if _DATE_TEXT.fullmatch(value) else None
+
+
+def _column(node) -> str | None:
+    inner, _ = _unwrap(node)
+    if isinstance(inner, dict) and inner.get("class") == "COLUMN_REF":
+        return ".".join(inner["column_names"])      # keep the table qualifier: o.DOC_DT and i.DOC_DT differ
+    return None
+
+
+def _is_dateish(n: dict) -> bool:
+    if n.get("class") == "CONSTANT":
+        lit = n.get("literal") or {}
+        return bool(_DATE_TEXT.match(str(lit.get("text", lit.get("value", ""))))) or lit.get("kind") == "INTERVAL"
+    if n.get("class") == "CAST":
+        return str((n.get("type_expr") or {}).get("type_name", "")).upper() in _DATE_TYPES
+    if n.get("class") in ("FUNCTION", "OPERATOR") and n.get("function_name"):
+        return str(n["function_name"]).lower() in _DATE_FUNCTIONS
+    return False
+
+
+def _and_atoms(node) -> list:
+    if isinstance(node, dict) and node.get("type") == "CONJUNCTION_AND":
+        return [a for ch in node.get("children", []) for a in _and_atoms(ch)]
+    return [node]
+
+
+def date_ranges(tree: dict) -> tuple[list[str], bool]:
+    """The date ranges a query keeps, in plain words and exactly as written, and whether that is the whole story.
+
+    Only plain AND-ed WHERE conditions of the form column >=, >, <=, < or BETWEEN a date literal are read
+    ("DOC_DT from 2026-07-01 to 2026-09-30", "DOC_DT from 2026-07-01, before 2026-10-01"). Anything else that
+    touches dates (OR, NOT, CASE, functions such as year() or date_trunc(), intervals, a second bound of the same
+    kind) makes the second value False, so the page never states a period the SQL did not keep (review item R1)."""
+    dateish = {id(n) for n in _walk(tree) if _is_dateish(n)}
+    used: set[int] = set()
+    complete = True
+    out: list[str] = []
+    for holder in [n for n in _walk(tree) if n.get("where_clause")]:
+        bounds: dict[str, dict[str, str]] = {}
+        order: list[str] = []
+        for atom in _and_atoms(holder["where_clause"]):
+            if not isinstance(atom, dict):
+                continue
+            col, found = None, []
+            if atom.get("class") == "BETWEEN":
+                col, lo, hi = _column(atom.get("input")), _date_literal(atom.get("lower")), _date_literal(atom.get("upper"))
+                if col and lo and hi:
+                    found = [("lo", f"from {lo[0]}", lo[1]), ("hi", f"to {hi[0]}", hi[1])]
+            elif atom.get("class") == "COMPARISON" and atom.get("type") in _FLIP:
+                kind, left, right = atom["type"], atom.get("left"), atom.get("right")
+                if _column(right) and _date_literal(left):       # '2026-07-01' <= DOC_DT
+                    kind, left, right = _FLIP[kind], right, left
+                col, d = _column(left), _date_literal(right)
+                if col and d:
+                    found = [("lo", f"{_LOWER[kind]} {d[0]}", d[1])] if kind in _LOWER else \
+                            [("hi", f"{_UPPER[kind]} {d[0]}", d[1])]
+            if not found:
+                continue
+            if col not in bounds:
+                bounds[col] = {}
+                order.append(col)
+            for key, text, nodes in found:
+                if key in bounds[col]:
+                    complete = False               # two lower (or upper) bounds: not summarised
+                    continue
+                bounds[col][key] = text
+                used.update(id(x) for x in nodes)
+        for col in order:
+            b = bounds[col]
+            parts = [b[k] for k in ("lo", "hi") if k in b]
+            sep = " " if len(parts) == 2 and b["lo"].startswith("from") and b["hi"].startswith("to") else ", "
+            line = f"{col} " + sep.join(parts)
+            if line not in out:
+                out.append(line)
+    if dateish - used:
+        complete = False
+    return out, complete
+
+
+def sql_facts(sql: str, allowed_tables: list[str]) -> dict:
+    """What a query read and which dates it kept, from DuckDB's parser only (no model, never run).
+    Used by the page's query rows and Compare cards (review item R1). periods_complete is False when the
+    query has date conditions that are not summarised in periods; the page then says to read the query."""
+    try:
+        tree, tables = validate(sql, allowed_tables)
+    except SqlRefused:
+        return {"tables": [], "periods": [], "periods_complete": True}
+    try:
+        periods, complete = date_ranges(tree)
+    except Exception:                               # never let a summary break a live run
+        periods, complete = [], False
+    return {"tables": tables, "periods": periods, "periods_complete": complete}
+
+
 def _short(e: Exception, limit: int = 300) -> str:
     lines = [ln.strip() for ln in str(e).splitlines() if ln.strip()]
     text = " ".join(lines[:2])

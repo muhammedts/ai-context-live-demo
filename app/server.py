@@ -53,7 +53,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from app.prompts import RUN_SQL_TOOL, system_prompt
-from app.sqltool import SqlWorker
+from app.sqltool import SqlWorker, sql_facts
 from app.workbook import DEFAULT_WORKBOOK, is_context_sheet, load_workbook, render
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -377,6 +377,7 @@ class Demo:
             return ev, f"Tool error: {err}"
         result, summary = self.worker.run(sql)
         ev = {"type": "step", "step": step, "query_no": query_no, "sql": sql, "summary": summary,
+              **sql_facts(sql, self.wb.tables),   # tables read and date filters, from the parser (R1)
               "ok": result.ok, "error": result.error, "result": result.text[:STEP_RESULT_CHARS],
               "seconds": round(result.seconds, 3)}
         return ev, result.text

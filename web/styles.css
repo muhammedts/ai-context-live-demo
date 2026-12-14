@@ -343,6 +343,9 @@ kbd {
   flex: 1 1 auto; min-height: 96px; display: flex; align-items: center; justify-content: center;
   border: 2px dashed var(--border-strong); border-radius: 12px; color: var(--muted); font-size: clamp(18px, 1.2vw, 23px);
 }
+.card__facts { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; margin: 0; font-size: clamp(14px, 0.95vw, 18px); }
+.card__facts dt { color: var(--muted); }
+.card__facts dd { margin: 0; font-family: var(--mono); font-size: 0.92em; overflow-wrap: anywhere; }
 .card__question { color: var(--muted); font-size: clamp(14px, 0.95vw, 18px); }
 .card__answer { font-size: clamp(16px, 1.15vw, 22px); line-height: 1.45; white-space: pre-line; overflow-wrap: anywhere; }
 .card__answer--clamped { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }

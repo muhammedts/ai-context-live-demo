@@ -392,6 +392,24 @@ def main() -> int:
         cdp.pump(0.6)
         cdp.shot(out / f"{tag}-1920x1080-compare.png")
         report["overflow"]["1920 compare"] = cdp.js(OVERFLOW_JS)
+        # R1: each card's period and tables equal the tables and date filters of that run's own SQL, as the
+        # server's parser logged them in the run's tool events.
+        facts = {}
+        for mode in (() if a.no_ask else ("lost", "context")):   # --no-ask (layout only) asks nothing
+            logs = [p for p in glob.glob(str(ROOT / "runs" / f"*-{mode}.jsonl")) if os.path.getmtime(p) >= since]
+            ev = [json.loads(x)["event"] for x in open(max(logs, key=os.path.getmtime), encoding="utf-8")
+                  if json.loads(x)["kind"] == "tool"] if logs else []
+            ok = [e for e in ev if e.get("ok")]
+            periods = "; ".join(dict.fromkeys(p for e in ok for p in e["periods"]))
+            complete = all(e["periods_complete"] for e in ok)
+            want = [(periods + ("" if complete else " · and other date conditions: see the query")) if periods
+                    else ("no date filter" if complete else "date conditions not summarised: see the query"),
+                    ", ".join(dict.fromkeys(t for e in ok for t in e["tables"])) or "none"]
+            shown = cdp.js(f"[...document.querySelectorAll('.card[data-mode=\"{mode}\"] .card__facts dd')].map(d => d.textContent)")
+            facts[mode] = {"shown": shown, "from_log": want}
+            if shown != want:
+                raise SystemExit(f"Compare card facts for {mode} differ from the run's SQL: {facts[mode]}")
+        report["states"]["compare_facts"] = facts
         # New tokens stay in logs and reports, never on screen (Tarek, 14 Dec 2026, review item R7).
         report["states"]["new_tokens_on_screen"] = cdp.js("/\\bnew (tokens|\\(not from cache\\))/i.test(document.body.innerText)")
         if report["states"]["new_tokens_on_screen"]:
