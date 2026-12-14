@@ -14,7 +14,6 @@ from pathlib import Path
 
 import duckdb
 import openpyxl
-import pandas as pd
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]

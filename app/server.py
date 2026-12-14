@@ -183,6 +183,8 @@ class Demo:
         path = workbook_path or self.cfg.get("workbook") or DEFAULT_WORKBOOK
         self.workbook_path = Path(path) if Path(path).is_absolute() else ROOT / path
         self.wb = load_workbook(self.workbook_path)
+        # This process needs only the texts and table list; every query runs in the worker's own copy.
+        self.wb.con.close()
         self.worker = SqlWorker(self.workbook_path, self.wb.tables,
                                 timeout=float(self.cfg.get("sql_timeout_seconds", 5)))
         self.client_factory = client_factory or (lambda: ollama_client(self.cfg))
@@ -196,7 +198,6 @@ class Demo:
 
     def close(self) -> None:
         self.worker.close()
-        self.wb.con.close()
 
     def system_prompt(self, mode: str) -> str:
         return system_prompt(mode, self.wb.schema_text, self.cfg["demo_date"], self.wb.semantic_text)

@@ -34,7 +34,8 @@ Outputs:
 - ``schema_text`` (both tabs): table names, column names, column types and the
   first three rows of each table, exactly as stored. No descriptions. Sample
   text values are quoted SQL-style ('PD'), blank cells are NULL.
-- ``context_text``: every ctx_ sheet, printed as a table (shown in the page's workbook view).
+- ``context_text``: every ctx_ sheet, printed as a table. Not sent to the model and not used by the
+  app: the leak tests compare it with ``schema_text``, and ``python -m app.workbook`` prints it.
 - ``semantic_text`` (Tab 2, in place of ``schema_text``; Tarek's decision of 13 December 2026):
   the semantic layer. Every data table with its real columns and types, annotated from the
   context sheets, then the other context sheets as short lists. A context sheet whose header has

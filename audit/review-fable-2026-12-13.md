@@ -23,7 +23,7 @@ data estate, then these items. Each goes in its own commit on main and is merged
 | C3 | A `/config` endpoint read by the page, the warm-up and run_demo: no regex parsing of YAML, no hard-coded cutoff, labels or workbook-specific placeholder. | ACCEPT | One source of truth. |
 | C4 | Report unmatched ctx rows at load, and document the TABLE_NAME/COLUMN_NAME convention. | ACCEPT | A typo in a context sheet must not pass silently. |
 | C5 | Remove the unused `context_text`, or mark it test-only. | ACCEPT | It is used by the leak tests, so it will be marked test-only. |
-| C6 | Replace the pandas inserts with DuckDB `executemany`, and drop pandas/numpy if nothing else needs them. | ACCEPT | Fewer dependencies. Each remaining use will be checked first, since the tests read with pandas. |
+| C6 | Replace the pandas inserts with DuckDB `executemany`, and drop pandas/numpy if nothing else needs them. | REJECT (after measuring, 14 Dec) | First marked ACCEPT. Measured on the estate workbook (3,764 rows): `executemany` 3.86 s, a multi-row VALUES insert 0.40 s, the current all-object pandas frame 0.08 s. Step 1 chose the frame for this reason (`audit\step-1-build.md`). The workbook loads in the app, in the SQL worker and in many tests, so pandas stays. The unused pandas import in `tests\test_workbook.py` is removed. |
 | C7 | Close the parent DuckDB connection after loading. | ACCEPT | |
 | C8 | `web/app.js`: render inline code, put the question back on a busy reply, delete prototype leftovers (play's "real" clock, sampleNote, syncSample). | ACCEPT | |
 | C9 | A GitHub Actions workflow on windows-latest that runs the suite on push. | ACCEPT | The workflow runs only on GitHub, so no network use on this laptop. Live and browser checks stay local. |
