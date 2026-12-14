@@ -49,6 +49,9 @@
       <span class="status" id="status" role="status" data-state="loading">
         <span class="status__dot" aria-hidden="true"></span><span><span class="status__prefix">Model </span><span id="statusText">loading</span></span>
       </span>
+      <button type="button" class="btn" id="replayBtn" aria-label="Play recording" aria-keyshortcuts="Alt+R" disabled title="No recorded run loaded for this mode">
+        <svg class="icon" aria-hidden="true"><use href="#i-recorded"></use></svg><span class="btn__label">Play recording</span>
+      </button>
       <button type="button" class="btn" id="compareBtn" aria-pressed="false" aria-controls="compare">
         <svg class="icon" aria-hidden="true"><use href="#i-compare"></use></svg>Compare
       </button>
@@ -66,7 +69,7 @@
 
   <div class="banner" id="timeoutBanner" hidden>
     <svg class="icon" aria-hidden="true"><use href="#i-clock"></use></svg>
-    <span>Reminder: this is taking a while<span id="bannerReplay"> · press <kbd>R</kbd> to play the recorded run</span></span>
+    <span>Reminder: this is taking a while<span id="bannerReplay"> · press <kbd>R</kbd> or <kbd>Alt+R</kbd> to play the recorded run</span></span>
     <button type="button" class="banner__btn" id="playRecordedBtn">Play recorded run</button>
   </div>
 
@@ -100,7 +103,7 @@
           </div>
           <p class="foot">
             <span><span id="modelName"></span> · open source · runs locally · no internet</span>
-            <span>Enter to send · Shift+Enter for a new line</span>
+            <span>Enter to send · Shift+Enter for a new line · Alt+R: play recording</span>
           </p>
         </div>
       </form>

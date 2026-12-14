@@ -344,7 +344,7 @@
     // New tokens (not served from the prompt cache) stay in the logs and reports, not on screen (R7).
     if (m.tokens && m.tokens.total) {
       parts.push(fmt(m.tokens.input) + ' input', fmt(m.tokens.output) + ' output',
-                 fmt(m.tokens.total) + ' total tokens (input + output across calls, incl. cached input)');
+                 fmt(m.tokens.total) + ' total tokens');
     }
     if (m.modelSteps) parts.push(m.modelSteps + (m.modelSteps === 1 ? ' step' : ' steps'));
     parts.push(m.seconds.toFixed(1) + ' s');
@@ -430,6 +430,22 @@
     Array.prototype.forEach.call(ui.modeSwitch.querySelectorAll('.seg__btn'), function (b) {
       b.setAttribute('aria-pressed', String(b.dataset.mode === id));
     });
+    setReplayBtn();
+  }
+  // The header's Play recording button: enabled when this browser holds a recorded run for the mode
+  // and no recorded run is already playing.
+  function setReplayBtn() {
+    if (!ui.replayBtn) return;
+    var mode = replayMode();
+    var have = (DEMO.recorded || []).some(function (r) { return r.mode === mode && r.events; });
+    var playing = !!(state.running && state.running.recorded);
+    ui.replayBtn.disabled = !have || playing;
+    ui.replayBtn.title = playing ? 'A recorded run is playing'
+      : have ? 'Play the recorded run (Alt+R)' : 'No recorded run loaded for ' + modeLabel(mode);
+  }
+  function replayMode() {
+    var t = recordedTarget();
+    return t ? t.mode : state.mode;
   }
   function setComposer() {
     var busy = !!state.running;
@@ -439,6 +455,7 @@
     ui.sendBtn.hidden = busy;
     ui.stopBtn.hidden = !busy;
     ui.composerBox.classList.toggle('composer__box--busy', busy);
+    setReplayBtn();
   }
   function toast(text, sticky) {
     ui.toastText.textContent = text;
@@ -526,7 +543,7 @@
       });
       card.appendChild(facts);
       var nums = el('div', 'card__nums');
-      var blocks = [[fmt(r.total), 'total input + output tokens across calls, incl. cached input']];
+      var blocks = [[fmt(r.total), 'total tokens']];
       blocks.push([String(r.steps), r.steps === 1 ? 'step' : 'steps'], [r.seconds.toFixed(1), 'seconds']);
       blocks.forEach(function (p) {
         var b = el('div', 'num-block');
@@ -868,6 +885,20 @@
     startReplay(target, rec);
   }
 
+  // Play recording from any state (header button, banner button, Alt+R; 14 Dec 2026, Tarek: R went to
+  // the text box). During a live answer, or on an error or stopped run, it replaces that message with the
+  // recorded run of the same question in the same mode, as R does (the server cancels the live run).
+  // Otherwise (empty page, or after an answer) it plays the recorded run of the last question asked in the
+  // current mode, or lists this mode's recorded questions when there is none.
+  function playAny() {
+    var target = recordedTarget();
+    if (state.running && !target) return;               // a recorded run is already playing
+    if (target) { playRecorded(); return; }
+    var rec = state.lastAsked && findRecorded(state.mode, state.lastAsked);
+    if (rec && rec.events) { startReplay(null, rec); return; }
+    showPicker(state.mode);
+  }
+
   // No recorded run for the typed question: list this mode's recorded questions to click (R3b, Tarek
   // 14 Dec 2026). The chosen replay shows its own recorded question, never the typed one.
   function showPicker(mode) {
@@ -877,10 +908,10 @@
       seen[k] = true;
       return true;
     });
-    if (!recs.length) { toast('No recorded run for this question'); return; }
+    if (!recs.length) { toast('No recorded run loaded for ' + modeLabel(mode)); return; }
     ui.toast.hidden = true;
     ui.picker.textContent = '';
-    ui.picker.appendChild(el('div', 'picker__title', 'No recorded run for this question. Recorded in ' + modeLabel(mode) + ':'));
+    ui.picker.appendChild(el('div', 'picker__title', (recordedTarget() || state.lastAsked ? 'No recorded run for this question. ' : '') + 'Recorded in ' + modeLabel(mode) + ':'));
     recs.forEach(function (rec) {
       var b = el('button', 'picker__item', rec.question);
       b.type = 'button';
@@ -985,6 +1016,7 @@
   // The fallback needs one complete take per rehearsal question per mode, loaded in this browser.
   // Short of that, the header says so, so the presenter knows R may play nothing.
   function setReplayNote() {
+    setReplayBtn();
     var cov = DEMO.coverage;
     // Short in the header (it must never cover the mode switch); the detail is the tooltip.
     var short = '', detail = '';
@@ -1051,6 +1083,20 @@
       return;
     }
     if (e.ctrlKey || e.metaKey) return;
+    // Alt+R plays a recording from anywhere, also while typing (never Ctrl+R: that reloads the page).
+    if (e.altKey && !e.shiftKey && (e.code === 'KeyR' || e.key === 'r' || e.key === 'R')) {
+      playAny();
+      e.preventDefault();
+      return;
+    }
+    // Plain R in the composer: it plays only when the box is empty and a live answer is running or the
+    // reminder is shown; otherwise it types an R as usual.
+    if (!e.altKey && !e.shiftKey && e.target === ui.question && (e.key === 'r' || e.key === 'R') && !ui.question.value &&
+        ((state.running && !state.running.recorded) || !ui.banner.hidden)) {
+      playRecorded();
+      e.preventDefault();
+      return;
+    }
     // Alt+1 / Alt+2 switch mode from anywhere; plain 1, 2 and R only when not typing.
     if (!e.altKey && isTyping(e.target)) return;
     if (e.key === '1' || e.key === '2') {
@@ -1080,7 +1126,7 @@
     ['top', 'recordedBadge', 'replayNote', 'modeSwitch', 'status', 'statusText', 'compareBtn', 'dataBtn', 'promptBtn', 'promptOverlay', 'promptDialog', 'promptClose', 'promptPanel', 'themeBtn', 'scroll', 'thread',
       'empty', 'toast', 'toastText', 'composer', 'composerBox', 'question', 'sendBtn', 'stopBtn', 'modelName',
       'picker', 'compare', 'compareClose', 'cards', 'dataOverlay', 'dataDialog', 'dataFile', 'dataClose', 'sheetTabs',
-      'sheetPanel', 'sheetFoot', 'live', 'playRecordedBtn'].forEach(function (id) { ui[id] = $(id); });
+      'sheetPanel', 'sheetFoot', 'live', 'playRecordedBtn', 'replayBtn'].forEach(function (id) { ui[id] = $(id); });
     ui.banner = $('timeoutBanner');
     ui.bannerReplay = $('bannerReplay');
 
@@ -1112,7 +1158,8 @@
     ui.themeBtn.addEventListener('click', function () {
       setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
     });
-    ui.playRecordedBtn.addEventListener('click', playRecorded);
+    ui.playRecordedBtn.addEventListener('click', playAny);
+    ui.replayBtn.addEventListener('click', playAny);
     ui.stopBtn.addEventListener('click', stop);
     ui.composer.addEventListener('submit', function (e) { e.preventDefault(); ask(ui.question.value); });
     ui.question.addEventListener('keydown', function (e) {

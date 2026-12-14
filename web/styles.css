@@ -132,7 +132,8 @@ kbd {
 }
 .top--recorded { border-bottom: 4px solid var(--warn-solid); }
 .top__left, .top__right { flex: 1 1 0; min-width: 0; display: flex; align-items: center; gap: 12px; }
-.top__right { justify-content: flex-end; }
+.top__right { justify-content: flex-end; min-width: max-content; }   /* never under the mode switch */
+.top__left { overflow: hidden; }
 .icon--brand { width: 28px; height: 28px; color: var(--accent-text); }
 .brand { font-size: var(--fs-title); font-weight: 600; white-space: nowrap; }
 
@@ -403,6 +404,11 @@ kbd {
   .btn--primary { padding: 0 20px; }
   .btn--stop { padding: 0 18px; }
   .status { margin-right: 2px; }
+}
+@media (max-width: 1500px) {
+  /* Play recording keeps its icon and tooltip; the words go first when the header is tight */
+  #replayBtn .btn__label { display: none; }
+  #replayBtn { width: 44px; padding: 0; }
 }
 @media (max-width: 1220px) {
   .top { flex-wrap: wrap; }

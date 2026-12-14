@@ -68,14 +68,16 @@ All figures in the workbook are illustrative; they describe no real company.
   - You can also click the switch in the header.
 - **Ask a question:**
   - Type the question and press **Enter**. No questions are suggested on screen.
-  - Typing any letter jumps into the question box.
+  - Typing any letter jumps into the question box. **R** types an R, except during a live answer or
+    while the reminder shows (then it plays the recording, also in an empty question box).
   - **Arrow Up** in an empty box brings back the last question, so asking the same thing in mode 2 is two keys.
 - **Read each answer:**
   - "Ran N queries" opens each query: its SQL, the result, and the calculation, period, tables and other filters it used.
     A period the parser could not read exactly says "No period extracted — see the SQL".
   - An answer with no successful query shows a red box: "No workbook query: this figure was not computed from the data"
     (live and recorded alike), and the tool line says "Ran 0 queries".
-  - The stats line shows tokens (total = input + output across calls, incl. cached input), steps and seconds.
+  - The stats line shows input, output and total tokens, steps and seconds. Total = input + output across
+    the model calls, cached input included (the page says only "total tokens"; the logs keep the cached detail).
     The final seconds are the server's own time for the run.
 - **The buttons in the header:**
   - **Compare** shows both modes side by side. Largest: the answer, then "Calculation" (for example
@@ -85,10 +87,14 @@ All figures in the workbook are illustrative; they describe no real company.
     questions, a yellow note says so.
   - **Data** shows every sheet of the workbook, read-only.
   - **Prompt** shows the exact system prompt each mode received, side by side.
+  - **Play recording** plays a recorded real run (also **Alt+R**, which works even while typing; the footer
+    shows the hint). During a live answer it does what R does (below). After an answer it plays the recorded
+    run of the last question in the current mode; on an empty page, or with no recording for that question,
+    it lists the mode's recorded questions. Greyed out when the browser holds no recording for the mode.
   - **Escape** closes whichever of these is open.
 - **If an answer takes too long:**
-  - After **120 seconds** a reminder says "Reminder: this is taking a while · press R to play the recorded run".
-  - Press **R**. The live answer is cancelled and the pinned recorded run of the same question in the same mode plays at its real speed, labelled **Recorded run**.
+  - After **120 seconds** a reminder says "Reminder: this is taking a while · press R or Alt+R to play the recorded run".
+  - Press **R** (or **Alt+R**, or click **Play recorded run** / **Play recording**). The live answer is cancelled and the pinned recorded run of the same question in the same mode plays at its real speed, labelled **Recorded run**.
     R never cancels a live answer for a recording this browser has not loaded.
   - If your wording matches no recording, a list of that mode's recorded questions appears; click one.
   - Say it is a recording from this laptop.
@@ -219,7 +225,7 @@ cannot be proven it starts replay-only. `run_demo.bat -Stop` stops what it start
 | `run_demo.bat`, `run_demo.ps1` | One-click start and stop (`-Stop`) |
 | `make_shortcuts.ps1`, `icons\` | Creates the Start AI Demo and Stop AI Demo icons in this folder (the `.lnk` files hold absolute paths, so they are not in Git); `icons\make_icon.py` draws the two `.ico` files with the standard library |
 | `data\demo_data.xlsx`, `data\make_demo_data.py` | The workbook and its deterministic generator |
-| `tests\` | Tests, the scorer, the rehearsal, and the page checks in a real browser (`browser_check.py`, `replay_check.py`, `noquery_check.py`; their screenshots go to `runs\checks\`) |
+| `tests\` | Tests, the scorer, the rehearsal, and the page checks in a real browser (`browser_check.py`, `replay_check.py`, `noquery_check.py`, `replay_button_check.py`; their screenshots go to `runs\checks\`) |
 | `replay\` | The six pinned recorded runs and `pinned.txt` (newer runs are saved here too but not in Git) |
 | `.github\workflows\tests.yml` | GitHub runs the offline test suite on Windows on every push |
 | `runs\` | One JSON-lines log per question, launcher logs, check output (not in Git) |
