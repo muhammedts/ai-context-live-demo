@@ -19,17 +19,15 @@ import time
 
 from app.server import Demo, load_config, ollama_client, require_loopback
 
-QUESTION = "What was our revenue last quarter?"
-
-
 def warm(cfg: dict, modes=("context", "lost")) -> list[tuple[str, float, int]]:
+    """The question is config.yaml's first rehearsal question (the one asked first on stage)."""
     demo = Demo(cfg=cfg, log_dir=None)  # the SQL worker is not started: no query runs here
     out = []
     try:
         with ollama_client(cfg) as client:
             for mode in modes:
                 body = demo.request_body([{"role": "system", "content": demo.system_prompt(mode)},
-                                          {"role": "user", "content": QUESTION}], with_tools=True)
+                                          {"role": "user", "content": cfg["questions"][0]}], with_tools=True)
                 body["stream"] = False
                 body["options"] = {**body["options"], "num_predict": 1}
                 t = time.perf_counter()

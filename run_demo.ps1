@@ -54,6 +54,7 @@ function Stop-WithError([string]$text) {
 
 # ---- settings from config.yaml, read by the app's own loader (python -m app.server --print-config)
 $Python = Join-Path $Root '.venv\Scripts\python.exe'
+if (-not (Test-Path $Python)) { Stop-WithError "The Python environment is missing ($Python). See README, Requirements." }
 $cfgJson = & $Python -B -m app.server --print-config
 if ($LASTEXITCODE -ne 0 -or -not $cfgJson) { Stop-WithError 'config.yaml could not be read (python -m app.server --print-config failed).' }
 $Cfg = $cfgJson | ConvertFrom-Json
@@ -150,7 +151,6 @@ if ($Stop) {
 }
 
 Write-Step "run_demo: model $Model, Ollama $OllamaUrl, app $AppUrl"
-if (-not (Test-Path $Python)) { Stop-WithError "The Python environment is missing ($Python). See README, Requirements." }
 if (-not (Test-Path $OllamaExe)) { Stop-WithError 'Ollama is not installed (ollama.exe not found).' }
 
 $state = Read-State
