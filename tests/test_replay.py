@@ -247,3 +247,24 @@ def test_coverage_names_a_malformed_recording_and_counts_it_missing(client, monk
     assert cov["ready"] == 5 and cov["invalid"] == [{"id": "20261213-235959-000-lost.json",
                                                      "reason": "ValueError: not a recorded run"}]
     assert "recorded run skipped: 20261213-235959-000-lost.json" in capsys.readouterr().out
+
+
+def test_a_recording_made_before_r1_gets_its_query_facts_from_its_own_sql(client):
+    """Recordings sealed before review item R1 have no tables/periods: the server derives them from the recorded SQL
+    with the live parser when serving, and the sealed file stays byte for byte the same."""
+    use(Scripted([tool_reply(SQL, prompt=900, output=30), text_reply("SAR 10.0M in invoices", prompt=200, output=9)]))
+    ask(client)
+    (path,) = saved_files()
+    rec = json.loads(path.read_text(encoding="utf-8"))
+    for item in rec["events"]:
+        if item["ev"]["type"] == "step":
+            for k in ("tables", "periods", "periods_complete"):
+                item["ev"].pop(k)
+    rec["seal_sha256"] = replay.seal(rec)                        # sealed as an older run would have been
+    path.write_text(json.dumps(rec), encoding="utf-8")
+    before = path.read_bytes()
+    served = client.get(f"/recorded/{path.name}").json()
+    (step,) = [i["ev"] for i in served["events"] if i["ev"]["type"] == "step"]
+    assert step["tables"] == ["INV_HDR"] and step["periods"] == ["DOC_DT from 2026-07-01, before 2026-10-01"]
+    assert step["periods_complete"] is True
+    assert path.read_bytes() == before

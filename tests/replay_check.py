@@ -162,6 +162,23 @@ def main() -> int:
         cdp.pump(0.6)
         rep["checks"]["compare_lost_card_recorded"] = cdp.js(
             "!!document.querySelector('.card[data-mode=\"lost\"] .recorded')")
+        # R1 on a recording saved before R1: the card shows the tables and period of the recorded SQL,
+        # derived by the server's parser, the same as the live step event would carry.
+        sys.path.insert(0, str(ROOT))
+        from app.sqltool import sql_facts
+        from app.workbook import load_workbook
+        wb = load_workbook(lock=False)
+        tables = list(wb.tables)
+        wb.con.close()
+        sqls = [i["ev"]["sql"] for i in json.loads((ROOT / "replay" / rec["id"]).read_text(encoding="utf-8"))["events"]
+                if i["ev"]["type"] == "step" and i["ev"].get("ok")]
+        facts = [sql_facts(s, tables) for s in sqls]
+        want = ["; ".join(dict.fromkeys(p for f in facts for p in f["periods"])) or "no date filter",
+                ", ".join(dict.fromkeys(t for f in facts for t in f["tables"])) or "none"]
+        shown = cdp.js("[...document.querySelectorAll('.card[data-mode=\"lost\"] .card__facts dd')].map(d => d.textContent)")
+        rep["checks"]["compare_recorded_facts"] = {"shown": shown, "from_recorded_sql": want}
+        if shown != want:
+            raise SystemExit(f"the replayed card's facts differ from its recorded SQL: {shown} vs {want}")
         rep["checks"]["overflow_compare"] = cdp.js(OVERFLOW_JS)
         cdp.shot(out / f"{tag}-compare-recorded-label.png")
         cdp.js("document.getElementById('compareBtn').click()")

@@ -5,6 +5,7 @@
     "GET http://127.0.0.1:8766/?cutoff=6",
     "GET http://127.0.0.1:8766/styles.css",
     "GET http://127.0.0.1:8766/app.js",
+    "GET http://127.0.0.1:8766/config",
     "GET http://127.0.0.1:8766/health",
     "GET http://127.0.0.1:8766/workbook",
     "GET http://127.0.0.1:8766/recorded",
@@ -22,6 +23,7 @@
     "GET http://127.0.0.1:8766/?cutoff=6",
     "GET http://127.0.0.1:8766/styles.css",
     "GET http://127.0.0.1:8766/app.js",
+    "GET http://127.0.0.1:8766/config",
     "GET http://127.0.0.1:8766/health",
     "GET http://127.0.0.1:8766/workbook",
     "GET http://127.0.0.1:8766/recorded",
@@ -106,7 +108,7 @@
       "recorded": true,
       "mode": "lost",
       "question": "What was our revenue last quarter?",
-      "seconds": 1.0105,
+      "seconds": 1.0096000000014902,
       "stats": "1.0 s",
       "pill": true,
       "pill_title": "Recorded on this laptop at 2026-12-14T00:09:46+03:00",
@@ -133,6 +135,16 @@
     },
     "recorded_seconds": 36.24,
     "compare_lost_card_recorded": true,
+    "compare_recorded_facts": {
+      "shown": [
+        "DOC_DT from 2026-07-15, before 2026-10-15",
+        "INV_HDR"
+      ],
+      "from_recorded_sql": [
+        "DOC_DT from 2026-07-15, before 2026-10-15",
+        "INV_HDR"
+      ]
+    },
     "overflow_compare": [],
     "server_free_after_r": {
       "toast_hidden": true,
@@ -153,8 +165,8 @@
       "recorded": true,
       "mode": "context",
       "question": "How much cash did we collect last quarter?",
-      "seconds": 1.71010000000149,
-      "stats": "1.7 s",
+      "seconds": 1.6112999999970197,
+      "stats": "1.6 s",
       "pill": true,
       "pill_title": "Recorded on this laptop at 2026-12-14T00:12:30+03:00",
       "header_badge": true,
@@ -180,7 +192,7 @@
       "recorded": true,
       "mode": "lost",
       "question": "What was our revenue last quarter?",
-      "seconds": 1.0073000000044703,
+      "seconds": 1.0092999999970198,
       "stats": "1.0 s",
       "pill": true,
       "pill_title": "Recorded on this laptop at 2026-12-14T00:09:46+03:00",

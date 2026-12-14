@@ -230,7 +230,14 @@
 
   function addStep(m, ev) {
     var n = m.steps.length + 1;
-    var row = stepRow(n, ev.summary || 'Query ' + n, ev.ok ? 'pill--ran' : 'pill--failed', ev.ok ? 'ran' : 'failed');
+    // The query's own date filters and tables, from the server's parser (R1). A recording made before R1
+    // has neither field: then nothing is claimed about it.
+    var known = Array.isArray(ev.tables) && Array.isArray(ev.periods);
+    var periods = known ? ev.periods : [];
+    var complete = known && ev.periods_complete !== false;
+    var row = stepRow(n, (ev.summary || 'Query ' + n) + (periods.length ? ' · ' + periods.join('; ') : '') +
+                      (known && !complete ? ' · other date conditions: see the query' : ''),
+                      ev.ok ? 'pill--ran' : 'pill--failed', ev.ok ? 'ran' : 'failed');
     row.head.appendChild(icon('chevron', 'chev step__chev'));
     row.head.setAttribute('aria-expanded', 'false');
     var body = el('div', 'step__body');
@@ -261,7 +268,8 @@
       row.head.setAttribute('aria-expanded', String(!body.hidden));
     });
     row.li.appendChild(body);
-    var step = { ok: !!ev.ok, li: row.li, head: row.head, body: body };
+    var step = { ok: !!ev.ok, li: row.li, head: row.head, body: body, known: known,
+                 tables: known ? ev.tables : [], periods: periods, complete: complete };
     m.steps.push(step);
     if (m.pendingRow) m.list.insertBefore(row.li, m.pendingRow); else m.list.appendChild(row.li);
     return step;
@@ -424,6 +432,11 @@
   }
 
   /* ---- Compare ---- */
+  function unique(lists) {
+    var out = [];
+    lists.forEach(function (l) { (l || []).forEach(function (x) { if (out.indexOf(x) < 0) out.push(x); }); });
+    return out;
+  }
   function renderCompare() {
     ui.cards.textContent = '';
     var top = Math.max(1, state.last.lost ? state.last.lost.total : 0, state.last.context ? state.last.context.total : 0);
@@ -457,6 +470,18 @@
       more.addEventListener('click', function () { state.wide[mode.id] = !state.wide[mode.id]; sync(); });
       sync();
       card.appendChild(ans); card.appendChild(more);
+      // What the answer rests on, from the run's own SQL (R1): the period it filtered and the tables it read.
+      var facts = el('dl', 'card__facts');
+      // Only what the parser is sure of: other date conditions are pointed to, never guessed.
+      var period = !r.known ? 'not in this recording'
+        : r.periods.length ? r.periods.join('; ') + (r.complete ? '' : ' · and other date conditions: see the query')
+        : r.complete ? 'no date filter' : 'date conditions not summarised: see the query';
+      [['Period in its SQL', period],
+       ['Tables read', !r.known ? 'not in this recording' : r.tables.length ? r.tables.join(', ') : 'none']].forEach(function (f) {
+        facts.appendChild(el('dt', null, f[0]));
+        facts.appendChild(el('dd', null, f[1]));
+      });
+      card.appendChild(facts);
       var nums = el('div', 'card__nums');
       var blocks = [[fmt(r.total), 'total tokens']];
       blocks.push([String(r.steps), r.steps === 1 ? 'step' : 'steps'], [r.seconds.toFixed(1), 'seconds']);
@@ -625,7 +650,13 @@
     m.toolOpen = false;
     endRun(m);
     if (ui.status.dataset.state !== 'ready') refreshHealth();   // an answer arrived: ask the server again
-    state.last[m.mode] = { question: m.question, answer: m.answer, total: ev.total || 0, steps: ev.steps || 0, seconds: m.seconds, recorded: m.recorded, savedAt: m.savedAt };
+    var ran = m.steps.filter(function (s) { return s.ok; });
+    state.last[m.mode] = { question: m.question, answer: m.answer, total: ev.total || 0,
+      known: ran.every(function (s) { return s.known; }),
+      complete: ran.every(function (s) { return s.complete; }),
+      tables: unique(ran.map(function (s) { return s.tables; })),
+      periods: unique(ran.map(function (s) { return s.periods; })), steps: ev.steps || 0, seconds: m.seconds,
+      recorded: m.recorded, savedAt: m.savedAt };
     renderRun(m);
     if (!ui.compare.hidden) renderCompare();
     announce('Answer ready');
@@ -887,9 +918,10 @@
   function onKey(e) {
     var dataOpen = !ui.dataOverlay.hidden;
     if (e.key === 'Escape') {
-      if (!ui.picker.hidden) { hidePicker(); e.preventDefault(); }
-      else if (!ui.promptOverlay.hidden) { setPrompt(false); e.preventDefault(); }
+      // The open dialog first: the picker sits under the Data and Prompt overlays.
+      if (!ui.promptOverlay.hidden) { setPrompt(false); e.preventDefault(); }
       else if (dataOpen) { setData(false); e.preventDefault(); }
+      else if (!ui.picker.hidden) { hidePicker(); e.preventDefault(); }
       else if (!ui.compare.hidden) { setCompare(false); e.preventDefault(); }
       return;
     }
@@ -1015,10 +1047,26 @@
       if (btn && btn.firstChild && btn.firstChild.nodeType === 3) btn.firstChild.nodeValue = m.label + ' ';
     });
   }
+  var started = false;
+  function blockEarlySubmit(e) { if (!started) e.preventDefault(); }   // no native form reload before init()
   function start() {
     fetch('/config').then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
-      .then(function (cfg) { applyConfig(cfg); init(); })
-      .catch(function () { setTimeout(start, 1000); });
+      .then(function (cfg) {
+        if (started) return;
+        started = true;
+        applyConfig(cfg);
+        init();
+      })
+      .catch(function (err) {
+        var st = document.getElementById('statusText');
+        if (st) st.textContent = 'settings not loaded (' + err.message + '), retrying';
+        setTimeout(start, 1000);
+      });
   }
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
+  function boot() {
+    var form = document.getElementById('composer');
+    if (form) form.addEventListener('submit', blockEarlySubmit);
+    start();
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
 })();

@@ -60,7 +60,7 @@ from pydantic import BaseModel, Field
 
 from app import replay
 from app.prompts import RUN_SQL_TOOL, system_prompt
-from app.sqltool import SqlWorker
+from app.sqltool import SqlWorker, sql_facts
 from app.workbook import DEFAULT_WORKBOOK, is_context_sheet, load_workbook, render
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -388,6 +388,7 @@ class Demo:
             return ev, f"Tool error: {err}"
         result, summary = self.worker.run(sql)
         ev = {"type": "step", "step": step, "query_no": query_no, "sql": sql, "summary": summary,
+              **sql_facts(sql, self.wb.tables),   # tables read and date filters, from the parser (R1)
               "ok": result.ok, "error": result.error, "result": result.text[:STEP_RESULT_CHARS],
               "seconds": round(result.seconds, 3)}
         return ev, result.text
@@ -555,11 +556,18 @@ _REPORTED_BAD: set = set()
 @app.get("/recorded/{name}")
 def recorded_one(name: str):
     try:
-        return replay.ReplayStore(STATE.replay_dir).load(name)
+        record = replay.ReplayStore(STATE.replay_dir).load(name)   # the seal is checked here, on the file as saved
     except FileNotFoundError:
         return JSONResponse({"error": "no such recorded run"}, status_code=404)
     except (ValueError, OSError) as e:
         return JSONResponse({"error": str(e)}, status_code=409)
+    # Recordings made before review item R1 have no tables/periods in their query steps. They are derived
+    # here from each step's own recorded SQL by the same parser a live run uses; the sealed file is unchanged.
+    for item in record.get("events", []):
+        ev = item.get("ev") if isinstance(item, dict) else None
+        if isinstance(ev, dict) and ev.get("type") == "step" and "tables" not in ev and isinstance(ev.get("sql"), str):
+            ev.update(sql_facts(ev["sql"], STATE.demo.wb.tables))
+    return record
 
 
 @app.get("/health")

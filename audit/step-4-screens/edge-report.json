@@ -5,6 +5,7 @@
     "GET http://127.0.0.1:8765/?cutoff=20",
     "GET http://127.0.0.1:8765/styles.css",
     "GET http://127.0.0.1:8765/app.js",
+    "GET http://127.0.0.1:8765/config",
     "GET http://127.0.0.1:8765/health",
     "GET http://127.0.0.1:8765/workbook",
     "GET https://example.com/",
@@ -14,16 +15,12 @@
     "POST http://127.0.0.1:8765/ask",
     "POST http://127.0.0.1:8765/ask",
     "GET http://127.0.0.1:8765/health",
-    "GET http://127.0.0.1:8765/health",
-    "GET http://127.0.0.1:8765/health",
-    "GET http://127.0.0.1:8765/health",
     "POST http://127.0.0.1:8765/ask",
     "GET http://127.0.0.1:8765/health",
     "GET http://127.0.0.1:8765/health",
-    "GET http://127.0.0.1:8765/health"
+    "GET http://127.0.0.1:8765/prompts"
   ],
   "console": [
-    "log error: Failed to load resource: the server responded with a status of 503 (Service Unavailable) http://127.0.0.1:8765/health",
     "log error: Failed to load resource: net::ERR_PROXY_CONNECTION_FAILED https://example.com/",
     "log error: Failed to load resource: the server responded with a status of 409 (Conflict) http://127.0.0.1:8765/ask",
     "log error: Failed to load resource: the server responded with a status of 422 (Unprocessable Entity) http://127.0.0.1:8765/ask"
@@ -33,6 +30,7 @@
     "1920 lost done": [],
     "1920 context done": [],
     "1920 compare": [],
+    "1920 prompts": [],
     "1920 data": [],
     "1280 chat": [],
     "1280 compare": [],
@@ -41,84 +39,94 @@
   "runs": {
     "lost": {
       "page": {
-        "answer": "The revenue for the last quarter (July 15, 2026, to October 14, 2026) was 17,115,692. This figure is calculated by summing the `AMT_LC` from both the `INV_HDR` and `RCPT` tables for transactions within this period.",
-        "input": 2710,
-        "output": 304,
-        "total": 3014,
+        "answer": "Revenue last quarter was 8,757,851, calculated as the sum of AMT_LC from INV_HDR for invoices dated between 2026-07-15 and 2026-10-14.",
+        "input": 7840,
+        "output": 155,
+        "total": 7995,
         "steps": 2,
         "queries": 1,
-        "page_seconds": 119.8,
-        "stats_line": "2,710 input · 304 output · 3,014 total tokens · 1,789 new (not from cache) · 2 steps · 119.8 s",
+        "page_seconds": 39.3,
+        "stats_line": "7,840 input · 155 output · 7,995 total tokens · 2 steps · 39.3 s",
         "tool_label": "Ran 1 query",
         "mode_tag": "Data only",
         "compare": {
-          "total": 3014,
+          "total": 7995,
           "steps": 2,
-          "seconds": 119.8
+          "seconds": 39.3
         }
       },
       "server_log_done": {
-        "t": 1797187550.682,
+        "t": 1797240115.357,
         "kind": "done",
         "type": "done",
         "mode": "lost",
         "model": "qwen3.5:4b",
-        "answer": "The revenue for the last quarter (July 15, 2026, to October 14, 2026) was 17,115,692. This figure is calculated by summing the `AMT_LC` from both the `INV_HDR` and `RCPT` tables for transactions within this period.",
+        "answer": "Revenue last quarter was 8,757,851, calculated as the sum of AMT_LC from INV_HDR for invoices dated between 2026-07-15 and 2026-10-14.",
         "stop_reason": "answer",
         "queries": 1,
-        "input": 2710,
-        "output": 304,
-        "total": 3014,
-        "cached": 1225,
-        "new": 1789,
+        "input": 7840,
+        "output": 155,
+        "total": 7995,
+        "cached": 7708,
+        "new": 287,
         "steps": 2,
-        "seconds": 119.74,
-        "log": "D:\\Cowork\\RC_events\\Modern Data Platforms Building an AI-Ready Data Foundation\\live-demo\\runs\\20261213-214350-937955-lost.jsonl"
+        "seconds": 39.23,
+        "log": "D:\\Cowork\\RC_events\\Modern Data Platforms Building an AI-Ready Data Foundation\\live-demo\\runs\\20261214-122116-122211-lost.jsonl"
       },
-      "wall": 119.8
+      "wall": 39.9
     },
     "context": {
       "page": {
-        "answer": "The revenue last quarter (July 1, 2026 to September 30, 2026) was 9.2 million SAR. This was calculated by summing all invoice amounts in the period and subtracting the total credit note amounts for that same period.",
-        "input": 2632,
-        "output": 207,
-        "total": 2839,
+        "answer": "The revenue last quarter (July 1, 2026 to September 30, 2026) was 9.2 million SAR. This was calculated by summing all invoices in the period and subtracting all credit notes issued in the same period.",
+        "input": 2800,
+        "output": 205,
+        "total": 3005,
         "steps": 2,
         "queries": 1,
-        "page_seconds": 82.8,
-        "stats_line": "2,632 input · 207 output · 2,839 total tokens · 1,409 new (not from cache) · 2 steps · 82.8 s",
+        "page_seconds": 42.6,
+        "stats_line": "2,800 input · 205 output · 3,005 total tokens · 2 steps · 42.6 s",
         "tool_label": "Ran 1 query",
         "mode_tag": "Data + Context",
         "compare": {
-          "total": 2839,
+          "total": 3005,
           "steps": 2,
-          "seconds": 82.8
+          "seconds": 42.6
         }
       },
       "server_log_done": {
-        "t": 1797187634.205,
+        "t": 1797240159.162,
         "kind": "done",
         "type": "done",
         "mode": "context",
         "model": "qwen3.5:4b",
-        "answer": "The revenue last quarter (July 1, 2026 to September 30, 2026) was 9.2 million SAR. This was calculated by summing all invoice amounts in the period and subtracting the total credit note amounts for that same period.",
+        "answer": "The revenue last quarter (July 1, 2026 to September 30, 2026) was 9.2 million SAR. This was calculated by summing all invoices in the period and subtracting all credit notes issued in the same period.",
         "stop_reason": "answer",
         "queries": 1,
-        "input": 2632,
-        "output": 207,
-        "total": 2839,
-        "cached": 1430,
-        "new": 1409,
+        "input": 2800,
+        "output": 205,
+        "total": 3005,
+        "cached": 2618,
+        "new": 387,
         "steps": 2,
-        "seconds": 82.72,
-        "log": "D:\\Cowork\\RC_events\\Modern Data Platforms Building an AI-Ready Data Foundation\\live-demo\\runs\\20261213-214551-487230-context.jsonl"
+        "seconds": 42.55,
+        "log": "D:\\Cowork\\RC_events\\Modern Data Platforms Building an AI-Ready Data Foundation\\live-demo\\runs\\20261214-122156-610053-context.jsonl"
       },
-      "wall": 83.8
+      "wall": 42.6
     }
   },
   "states": {
+    "config": [
+      "Ask about invoices, credit notes, bank receipts or customers",
+      "Ask about invoices, credit notes, bank receipts or customers",
+      20,
+      1,
+      [
+        "Data only",
+        "Data + Context"
+      ]
+    ],
     "health": [
-      "loading",
+      "ready",
       "qwen3.5:4b",
       true
     ],
@@ -127,14 +135,20 @@
       "Type a question below, in your own words."
     ],
     "question_match_wrong": [],
+    "rich_text": "Sum of <code>AMT_LC</code> is <strong>9,200,000</strong> &lt;b&gt;x&lt;/b&gt; <code>a</code> ** **",
     "stop": [
       "stopped",
-      "Stopped · 4.1 s",
+      "Stopped · 4.0 s",
       true
+    ],
+    "arrow_up": [
+      "What was our revenue last quarter?",
+      "What was our revenue last quarter? more"
     ],
     "busy": [
       false,
-      "An answer is still running"
+      "An answer is still running",
+      "What was our revenue last quarter?"
     ],
     "error": "The question was not accepted: it is empty or longer than 500 characters.bad_requestRetry",
     "timeout_banner_visible": true,
@@ -144,16 +158,60 @@
       "recorded_runs_known": 0,
       "live": "Taking longer than usual."
     },
-    "tool_label_running": "No queries yet",
+    "tool_label_running": "Ran 1 query",
     "r_without_saved_run": [
       false,
       "No recorded run for this question",
       true
     ],
+    "compare_facts": {
+      "lost": {
+        "shown": [
+          "DOC_DT from 2026-07-15, before 2026-10-15",
+          "INV_HDR"
+        ],
+        "from_log": [
+          "DOC_DT from 2026-07-15, before 2026-10-15",
+          "INV_HDR"
+        ]
+      },
+      "context": {
+        "shown": [
+          "DOC_DT from 2026-07-01 to 2026-09-30",
+          "INV_HDR, CN_HDR"
+        ],
+        "from_log": [
+          "DOC_DT from 2026-07-01 to 2026-09-30",
+          "INV_HDR, CN_HDR"
+        ]
+      }
+    },
+    "new_tokens_on_screen": false,
     "data_view": [
       "demo_data.xlsx",
-      8,
+      24,
       "400 rows · data sheet: both modes can query it · the assistant can only read, never change"
+    ],
+    "sheet_tabs": {
+      "first": [
+        "INV_HDR",
+        "CN_HDR",
+        "RCPT",
+        "CUST"
+      ],
+      "overflow_x": "auto",
+      "scrolls": true,
+      "page_wider": false
+    },
+    "prompt_view": [
+      [
+        "lost",
+        6356
+      ],
+      [
+        "context",
+        3345
+      ]
     ]
   },
   "internet_probe": "blocked: Failed to fetch",
