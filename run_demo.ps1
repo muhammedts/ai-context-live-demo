@@ -147,6 +147,7 @@ if ($Stop) {
         }
     }
     Remove-Item $StateFile -Force
+    Get-ChildItem -Path $Runs -Filter 'warm-state-*.json' -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
     exit 0
 }
 
@@ -156,6 +157,9 @@ if (-not (Test-Path $OllamaExe)) { Stop-WithError 'Ollama is not installed (olla
 $state = Read-State
 $newState = [ordered]@{ ollama = $null; app = $null }
 if ($DemoOllamaPort -eq 0) { $DemoOllamaPort = $OllamaPort + 1 }
+
+# A warm-up record from an earlier start says nothing about this start's Ollama (Astra review A9).
+Get-ChildItem -Path $Runs -Filter 'warm-state-*.json' -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
 
 # ================================================================ 1. Ollama, cloud features off
 $cloud = $null          # the proof line, or $null when not proven
@@ -328,7 +332,7 @@ $replayState = 'the recording index could not be read'
 if ($rec -and $rec.code -eq 200) {
     try {
         $cov = ($rec.body | ConvertFrom-Json).coverage
-        $replayState = "$($cov.ready) of $($cov.expected) recordings"
+        $replayState = "$($cov.ready) of $($cov.expected) recordings on the server, $($cov.pinned) pinned; the page header shows how many the browser has loaded"
         $replayReady = ($cov.expected -gt 0) -and ($cov.ready -eq $cov.expected) -and (-not $cov.error)
         if ($cov.error) { $replayState += " ($($cov.error))" }
         if ($cov.invalid) {
@@ -353,10 +357,15 @@ if ($replayOnly) {
 } elseif (-not $NoWarm) {
     Write-Step 'Warm-up: loading the model and both prompts; the page says "Model loading" until it is done...'
     & $Python -B -m app.warm --ollama-host $OllamaUrl | ForEach-Object { Write-Step "  $_" }
+    $warmExit = $LASTEXITCODE
     $health = Get-Url "$AppUrl/health"
-    if ($health -and $health.code -eq 200) {
+    $isWarm = $false
+    if ($health -and $health.code -eq 200) { try { $isWarm = [bool](($health.body | ConvertFrom-Json).warmed) } catch { } }
+    if ($isWarm -and $warmExit -eq 0) {
         $liveReady = [math]::Round(((Get-Date) - $T0).TotalSeconds, 1)
         Write-Step "LIVE ANSWERS READY in $liveReady s (page header: Model ready)."
+    } elseif ($health -and $health.code -eq 200) {
+        Write-Step "Live answers: the model is loaded but the warm-up did not complete (page header: Model loaded). A first answer will be slower."
     } else {
         Write-Step ("Live answers: not ready: " + $(if ($health) { $health.body } else { 'no answer from the app' }))
     }

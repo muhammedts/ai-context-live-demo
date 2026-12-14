@@ -76,9 +76,40 @@ def is_good(done: dict | None) -> bool:
     return bool(done) and done.get("type") == "done" and bool(str(done.get("answer") or "").strip())
 
 
+PINNED_FILE = "pinned.txt"
+
+
+def is_complete(summary: dict | None) -> bool:
+    """A take R may play: the run ended with a full answer (not cut at the output limit or the step limit)."""
+    return isinstance(summary, dict) and summary.get("stop_reason") == "answer" and bool(str(summary.get("answer") or "").strip())
+
+
 class ReplayStore:
     def __init__(self, directory: str | Path):
         self.dir = Path(directory)
+
+    def pinned(self) -> list[str]:
+        """The pinned takes (Astra review A2): file names in replay\\pinned.txt, one per line, # starts a comment.
+        A pinned take is what R plays for its question and mode; newer runs are kept as history only."""
+        path = self.dir / PINNED_FILE
+        if not path.exists():
+            return []
+        names = []
+        for line in path.read_text(encoding="utf-8").splitlines():
+            name = line.split("#", 1)[0].strip()
+            if name:
+                names.append(name)
+        return names
+
+    def write_pinned(self, items: list[dict]) -> Path:
+        """Pin these takes (index items with id, question and mode)."""
+        lines = ["# Pinned recorded takes: R plays these for their question and mode (python -m app.replay pin).",
+                 "# Newer runs are kept as history and never replace a pinned take. Edit or re-pin only on purpose."]
+        lines += [f"{it['id']}  # {it['mode']}: {it['question']}" for it in items]
+        self.dir.mkdir(parents=True, exist_ok=True)
+        path = self.dir / PINNED_FILE
+        path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        return path
 
     def save(self, *, question: str, mode: str, model: str, cfg: dict, workbook_sha256: str,
              prompt_sha256: str, timed_events: list[tuple[float, dict]], run_log: str | None) -> Path:
@@ -146,7 +177,65 @@ class ReplayStore:
                 continue
             current = (r["model"] == model and r["config_sha256"] == cfg_hash
                        and r["workbook_sha256"] == workbook_sha256 and r["prompt_sha256"] == prompts.get(r["mode"]))
-            item.update(ok=True, current=current, question=r["question"], mode=r["mode"], model=r["model"],
-                        saved_at=r["saved_at"], summary=r["summary"])
+            item.update(ok=True, current=current, complete=is_complete(r["summary"]), question=r["question"],
+                        mode=r["mode"], model=r["model"], saved_at=r["saved_at"], summary=r["summary"])
             out.append(item)
+        select(out, self.pinned())
         return out
+
+
+def select(runs: list[dict], pinned: list[str]) -> None:
+    """Mark the one take R plays per question and mode (``selected``), the same rule for both modes:
+    a pinned take that is current and complete, else the newest current and complete one. ``pinned``
+    marks every pinned take. Takes that are not complete are history only (Astra review A2)."""
+    pins = set(pinned)
+    chosen: dict[tuple[str, str], dict] = {}
+    for r in runs:                                   # newest first
+        r["pinned"] = r["id"] in pins
+        r["selected"] = False
+        if not (r.get("ok") and r.get("current") and r.get("complete")):
+            continue
+        key = (normalize_question(r["question"]), r["mode"])
+        have = chosen.get(key)
+        if have is None or (r["pinned"] and not have["pinned"]):
+            chosen[key] = r
+    for r in chosen.values():
+        r["selected"] = True
+
+
+def main(argv: list[str] | None = None) -> int:
+    """python -m app.replay pin: pin, for each config.yaml question and mode, the take R would play now."""
+    import argparse
+    import sys
+    ap = argparse.ArgumentParser(description="Recorded takes.")
+    ap.add_argument("command", choices=["pin", "list"])
+    ap.add_argument("--replay-dir", default=None)
+    a = ap.parse_args(argv)
+    from app.server import Demo, ROOT, load_config   # only for the current hashes; no model call
+    cfg = load_config()
+    demo = Demo(cfg=cfg, log_dir=None)
+    try:
+        store = ReplayStore(a.replay_dir or ROOT / "replay")
+        runs = store.index(model=cfg["model"], cfg=cfg, workbook_sha256=demo.workbook_sha256,
+                           prompts={m: demo.prompt_sha256(m) for m in ("lost", "context")})
+    finally:
+        demo.wb.con.close()
+    sys.stdout.reconfigure(encoding="utf-8")
+    want = [(normalize_question(q), m) for q in cfg["questions"] for m in ("lost", "context")]
+    picked = {(normalize_question(r["question"]), r["mode"]): r for r in runs if r.get("selected")}
+    if a.command == "list":
+        for k in want:
+            r = picked.get(k)
+            print(f"{k[1]:8} {k[0]!r}: " + (f"{r['id']} {'(pinned)' if r['pinned'] else '(newest, not pinned)'}" if r else "NONE"))
+        return 0
+    missing = [k for k in want if k not in picked]
+    if missing:
+        print("not pinned: no current, complete take for " + "; ".join(f"{m}: {q}" for q, m in missing))
+        return 1
+    path = store.write_pinned([picked[k] for k in want])
+    print(f"pinned {len(want)} takes in {path}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

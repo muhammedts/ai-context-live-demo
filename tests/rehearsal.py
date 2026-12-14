@@ -20,6 +20,8 @@ import datetime as dt
 import json
 import statistics
 import sys
+
+import httpx
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -110,21 +112,45 @@ def run_one(demo: Demo, question: str, mode: str) -> tuple[dict, bool]:
         last = ev
         if ev.get("type") == "step" and ev.get("sql"):
             queries.append({"sql": ev["sql"], "result": ev.get("result"), "ok": ev.get("ok")})
-    passed = last["type"] == "done" and bool(SCORERS[question](last["answer"], queries)["passed"])
+    # A pass needs a complete answer (Astra review A11): a reply cut at the output or step limit never passes.
+    passed = (last["type"] == "done" and last.get("stop_reason") == "answer"
+              and bool(SCORERS[question](last["answer"], queries)["passed"]))
     return last, passed
+
+
+def launcher_ollama() -> str | None:
+    """The Ollama run_demo started and proved cloud-off (runs\\run_demo-state.json), if it is running."""
+    path = ROOT / "runs" / "run_demo-state.json"
+    try:
+        state = json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return None
+    app_state = (state.get("app") or {}) if isinstance(state, dict) else {}
+    url = app_state.get("ollama")
+    if not isinstance(url, str) or not url or app_state.get("replay_only"):
+        return None                     # cloud-off not proven: never rehearse live on it
+    try:                                # still running? (the window may have closed without -Stop)
+        with httpx.Client(trust_env=False, timeout=2.0) as c:
+            c.get(require_loopback(url) + "/api/version").raise_for_status()
+    except Exception:  # noqa: BLE001
+        return None
+    return url
 
 
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--runs", type=int, default=10, help="runs per question and mode (default 10)")
-    p.add_argument("--ollama-host")
+    p.add_argument("--ollama-host", help="default: the Ollama run_demo started (runs\\run_demo-state.json), "
+                                         "else config.yaml ollama_host")
     p.add_argument("--no-warm", action="store_true", help="skip the warm-up (run_demo already warmed this Ollama)")
     p.add_argument("--out", default=str(ROOT / "audit" / "rehearsal.md"))
     a = p.parse_args(argv)
     sys.stdout.reconfigure(encoding="utf-8")
     cfg = load_config()
-    if a.ollama_host:
-        cfg["ollama_host"] = require_loopback(a.ollama_host)
+    host = a.ollama_host or launcher_ollama()   # Astra review A9: rehearse on the stage launcher's Ollama
+    if host:
+        cfg["ollama_host"] = require_loopback(host)
+    print(f"Ollama: {cfg['ollama_host']}", flush=True)
     questions = list(cfg["questions"])
     missing = [q for q in questions if q not in SCORERS]
     if missing:
@@ -143,7 +169,7 @@ def main(argv: list[str] | None = None) -> int:
     with open(out, "w", encoding="utf-8") as f:
         f.write(f"# Rehearsal\n\nStarted {dt.datetime.now().isoformat(timespec='seconds')}. Model `{cfg['model']}`, "
                 f"options {json.dumps(cfg['options'])}, think {cfg['think']}, step limit {cfg['step_limit']}, "
-                f"Ollama {cfg['ollama_host']}, cutoff {cutoff:g} s. {a.runs} runs per question and mode, alternating "
+                f"Ollama {cfg['ollama_host']} ({'given' if a.ollama_host else 'started by run_demo' if host else 'config.yaml'}), cutoff {cutoff:g} s. {a.runs} runs per question and mode, alternating "
                 f"which mode goes first. Warm-up: {'; '.join(warm_lines) if warm_lines else 'skipped (--no-warm)'}. "
                 "Scores come from `tests\\score.py`. Rows are written as each run ends.\n\n" + HEADER)
     n = 0

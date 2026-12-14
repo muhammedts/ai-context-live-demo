@@ -9,13 +9,14 @@ The same small open-source model runs on the presenter's laptop and answers the 
 | Mode | The model receives | What happens (measured, not scripted) |
 | --- | --- | --- |
 | 1 · Data only (`lost`) | The data sheets only: cryptic tables and codes (`INV_HDR`, `AMT_LC`, `DOC_DT`) | It guesses: a wrong period, a wrong measure, a wrong number |
-| 2 · Data + Context (`context`) | The **semantic layer** in place of the raw schema: every real table and column with its meaning, the metrics (revenue = invoices minus credit notes, each by its own date; cash = receipts by value date), the rules. Built from the workbook's `ctx_` sheets; no sample rows, no figures | SAR 9.2M in net invoiced sales for July to September 2026, invoices minus credit notes, with fewer tokens and in less time |
+| 2 · Data + Context (`context`) | The **semantic layer** in place of the raw schema: the four certified tables (INV_HDR, CN_HDR, RCPT, CUST) with every column and its meaning, the other tables named as not certified, the metrics (revenue = invoices minus credit notes, each by its own date; cash = receipts by value date), the rules. Built from the workbook's `ctx_` sheets; no sample rows, no figures | SAR 9.2M in net invoiced sales for July to September 2026, invoices minus credit notes. Its first prompt is shorter (fewer input tokens); steps, queries and seconds are measured, not promised |
 
 Everything else is identical: model, prompt template, tool, step limit, settings, workbook data. Mode 1 receives the raw schema with sample rows; mode 2 receives the semantic layer built from the ctx_ sheets in its place (Tarek's decision of 13 December 2026). Nothing is hard-coded and every number comes from the model's own SQL. The model
 queries the workbook with read-only SQL. The page looks like any AI chat tool: a mode switch in
 the header (keys 1 and 2, Alt+1/Alt+2 while typing), each query in a "Ran N queries" block, the
 answer as it streams, a stats line (input, output and total tokens, steps, seconds), a Compare
-panel (with the period and tables of each run's own SQL), a read-only Data view of every sheet and a
+panel (each run's answer first, then the calculation, tables, date filters and other filters of its own SQL, with
+the token figures smaller below), a red "No workbook query" box on any answer no query backed, a read-only Data view of every sheet and a
 Prompt view of each mode's exact system prompt. A "step" is one model call; a query is one SQL run.
 
 All figures in the workbook are illustrative; they describe no real company.
@@ -50,7 +51,9 @@ All figures in the workbook are illustrative; they describe no real company.
    | Header | Meaning | When (measured on this laptop) |
    | --- | --- | --- |
    | Model loading | The page and recorded runs (R) work; live answers are not ready yet | Page ready in about 15 to 30 s |
-   | Model ready | Live answers are ready | About 3 to 4 minutes from cold (the warm-up processes both modes' prompts) |
+   | Model loaded | The model is in memory, but the warm-up of both modes is not complete; a first answer is slower | Between loading and ready |
+   | Model ready | Warm-up complete: both modes' prompts are processed, live answers are ready | About 3 to 4 minutes from cold |
+   | Replay N of 6 (red, beside it; the tooltip says more) | This browser holds fewer than the 6 pinned recorded runs; R may play nothing for some questions | Reload the page; see "When something is off" |
    | Model offline | Ollama is not answering | Start again, or press R for recorded runs |
    | Model replay only | Cloud-off could not be proven, so live answers are off | Press R for recorded runs; read the console window |
 
@@ -68,16 +71,25 @@ All figures in the workbook are illustrative; they describe no real company.
   - Typing any letter jumps into the question box.
   - **Arrow Up** in an empty box brings back the last question, so asking the same thing in mode 2 is two keys.
 - **Read each answer:**
-  - "Ran N queries" opens each query: its SQL, the result, and the period and tables it used.
-  - The stats line shows tokens, steps and seconds.
+  - "Ran N queries" opens each query: its SQL, the result, and the calculation, period, tables and other filters it used.
+    A period the parser could not read exactly says "No period extracted — see the SQL".
+  - An answer with no successful query shows a red box: "No workbook query: this figure was not computed from the data"
+    (live and recorded alike), and the tool line says "Ran 0 queries".
+  - The stats line shows tokens (total = input + output across calls, incl. cached input), steps and seconds.
+    The final seconds are the server's own time for the run.
 - **The buttons in the header:**
-  - **Compare** shows both modes side by side: the answer, "Period in its SQL", "Tables read", total tokens, steps and seconds.
+  - **Compare** shows both modes side by side. Largest: the answer, then "Calculation" (for example
+    "(sum of AMT_LC from INV_HDR) minus (sum of AMT_LC from CN_HDR)"), "Tables and date filters" and "Other filters"
+    (such as `STS = 'PD'`). Below, smaller: total tokens, steps and seconds, and a thin token bar.
+    Asking a question clears that mode's card until the answer arrives. If the two cards hold different
+    questions, a yellow note says so.
   - **Data** shows every sheet of the workbook, read-only.
   - **Prompt** shows the exact system prompt each mode received, side by side.
   - **Escape** closes whichever of these is open.
 - **If an answer takes too long:**
-  - After **120 seconds** a banner says "Taking longer than usual · press R to play the recorded run".
-  - Press **R**. The live answer is cancelled and a recorded real run of the same question in the same mode plays at its real speed, labelled **Recorded run**.
+  - After **120 seconds** a reminder says "Reminder: this is taking a while · press R to play the recorded run".
+  - Press **R**. The live answer is cancelled and the pinned recorded run of the same question in the same mode plays at its real speed, labelled **Recorded run**.
+    R never cancels a live answer for a recording this browser has not loaded.
   - If your wording matches no recording, a list of that mode's recorded questions appears; click one.
   - Say it is a recording from this laptop.
 - **Only one answer runs at a time.** Asking during an answer shows "An answer is still running".
@@ -93,15 +105,18 @@ All figures in the workbook are illustrative; they describe no real company.
 | --- | --- |
 | "Port 11435 is also in use…" in the console window | Double-click **Stop AI Demo**, then **Start AI Demo** again |
 | Header stays on "Model loading" for more than 5 minutes | Read the console window; the warm-up prints each mode's time. Press R meanwhile |
-| "Replay ready: N of 6 recordings" with N below 6 | The workbook, model, settings or prompt changed since the recording. Re-record: ask each config question once in each mode with live answers ready |
+| "Replay N of 6" in the header, or the console's "N of 6 recordings on the server" with N below 6 | The workbook, model, settings or prompt changed since the recording, or the page could not download them. Reload the page first. To re-record: ask each config question once in each mode with live answers ready, check the answers, then pin them: `.\.venv\Scripts\python.exe -B -m app.replay pin` |
+| "Replay: refresh failed" | The browser still holds all 6 recordings from before; R works. The app stopped answering a refresh |
 | First live answer much slower than the rest | The model was cold or the question was not the warmed one. Only the first question of `config.yaml` is pre-warmed per mode (`audit\cache-probe.md`) |
 | The page shows "settings not loaded … retrying" | The app is not answering; check its window or start again |
 | Anything else | `runs\run_demo-<time>.txt` has every step with its time; `runs\app-*.log` and `runs\ollama-demo-*.log` have the details |
 
 ### Rehearse
 
-- **Command:** `.\.venv\Scripts\python.exe -B tests\rehearsal.py` runs each mode 10 times, warm.
-- **Report:** tokens, cached tokens, steps, seconds and pass/fail go to `audit\rehearsal.md`.
+- **Command:** `.\.venv\Scripts\python.exe -B tests\rehearsal.py` runs each mode 10 times, warm, on the Ollama
+  that Start AI Demo started (it prints which; `--ollama-host` overrides).
+- **Report:** tokens, cached tokens, steps, seconds and pass/fail go to `audit\rehearsal.md`. A pass needs a
+  complete answer: a reply cut at the output or step limit fails, even with the right figure.
 - **Time:** about 45 minutes.
 - **Before you start:** Live answers must be ready.
 
@@ -110,7 +125,15 @@ All figures in the workbook are illustrative; they describe no real company.
 1. Put the data sheets and the `ctx_` sheets in an Excel file. "The workbook and the ctx_ rule" below explains the format.
 2. Add `workbook: data\your_file.xlsx` to `config.yaml` (default `data\demo_data.xlsx`), and set the three `questions:` and the page's `placeholder:` text there.
 3. Run the test suite, then start the demo.
-4. Old recordings stop matching a changed workbook. Record new ones by asking each question once per mode.
+4. Old recordings stop matching a changed workbook. Record new ones by asking each question once per mode, then pin them
+   (`python -m app.replay pin`; `python -m app.replay list` shows which take R plays for each question and mode).
+
+### Recorded runs (R)
+
+- Every live run that ends with an answer is saved in `replay\` and sealed with SHA-256.
+- R plays only the **pinned** take for each question and mode (`replay\pinned.txt`). Newer runs are kept as
+  history and never replace a pinned take. A take cut at the output or step limit is never played.
+- Without a pin, R plays the newest complete take for that question and mode.
 
 ## On stage (slides 12 to 14)
 

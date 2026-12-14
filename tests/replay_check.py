@@ -169,12 +169,13 @@ def main() -> int:
         from app.workbook import load_workbook
         wb = load_workbook(lock=False)
         tables = list(wb.tables)
+        date_cols = frozenset(c for cols in wb.columns.values() for c, t in cols if str(t).upper().startswith(("DATE", "TIMESTAMP")))
         wb.con.close()
         sqls = [i["ev"]["sql"] for i in json.loads((ROOT / "replay" / rec["id"]).read_text(encoding="utf-8"))["events"]
                 if i["ev"]["type"] == "step" and i["ev"].get("ok")]
-        facts = [sql_facts(s, tables) for s in sqls]
-        want = ["; ".join(dict.fromkeys(p for f in facts for p in f["periods"])) or "no date filter",
-                ", ".join(dict.fromkeys(t for f in facts for t in f["tables"])) or "none"]
+        sys.path.insert(0, str(ROOT / "tests"))
+        from card_facts import card_lines
+        want = card_lines([sql_facts(s, tables, date_cols) for s in sqls])
         shown = cdp.js("[...document.querySelectorAll('.card[data-mode=\"lost\"] .card__facts dd')].map(d => d.textContent)")
         rep["checks"]["compare_recorded_facts"] = {"shown": shown, "from_recorded_sql": want}
         if shown != want:

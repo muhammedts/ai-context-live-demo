@@ -2,3 +2,4 @@
 # no line-ending conversion.
 audit/*audit*.md -text
 audit/archive/*audit*.md -text
+audit/astra-review-*.md -text

@@ -14,15 +14,20 @@ Order: context first, then lost, so the prompt Ollama keeps cached is the one as
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 import time
 
-from app.server import Demo, load_config, ollama_client, require_loopback
+from app.server import Demo, load_config, ollama_client, require_loopback, warm_state_path
 
 def warm(cfg: dict, modes=("context", "lost")) -> list[tuple[str, float, int]]:
     """The question is config.yaml's first rehearsal question (the one asked first on stage)."""
     demo = Demo(cfg=cfg, log_dir=None)  # the SQL worker is not started: no query runs here
     out = []
+    try:
+        warm_state_path(cfg).unlink()    # a failed or partial warm-up must never leave "warmed" behind
+    except OSError:
+        pass
     try:
         with ollama_client(cfg) as client:
             for mode in modes:
@@ -34,6 +39,13 @@ def warm(cfg: dict, modes=("context", "lost")) -> list[tuple[str, float, int]]:
                 r = client.post("/api/chat", json=body, timeout=600)
                 r.raise_for_status()
                 out.append((mode, time.perf_counter() - t, int(r.json().get("prompt_eval_count") or 0)))
+        # The page header says "Model ready" only once this exists for this model, Ollama and both prompts
+        # (Astra review A9: "loaded" and "warmed" are different things).
+        state = {"model": cfg["model"], "ollama_host": cfg["ollama_host"], "question": cfg["questions"][0],
+                 "prompts": {m: demo.prompt_sha256(m) for m in modes}, "at": time.time()}
+        path = warm_state_path(cfg)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(state), encoding="utf-8")
     finally:
         demo.wb.con.close()
     return out

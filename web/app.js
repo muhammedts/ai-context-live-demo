@@ -24,6 +24,10 @@
   /* ======================================================================
    * 1. SETTINGS AND FIXED TEXTS
    * ==================================================================== */
+  // Astra review A1/A5: fixed wording for what the parser could not establish.
+  var NO_QUERY = 'No workbook query: this figure was not computed from the data';
+  var NO_PERIOD = 'No period extracted — see the SQL';
+
   var DEMO = {
     config: {
       // Filled from GET /config (config.yaml, review item C3) before the page starts; nothing here is a default.
@@ -116,6 +120,7 @@
     sheet: 0,
     pinned: true,
     cutoffTimer: null,
+    attempted: {},                           // the last question asked per mode (A6: an empty card says why)
     toastTimer: null,
     dataOpener: null
   };
@@ -236,7 +241,8 @@
     var periods = known ? ev.periods : [];
     var complete = known && ev.periods_complete !== false;
     var row = stepRow(n, (ev.summary || 'Query ' + n) + (periods.length ? ' · ' + periods.join('; ') : '') +
-                      (known && !complete ? ' · other date conditions: see the query' : ''),
+                      (known && !complete ? (periods.length ? ' · other date conditions: see the SQL' : ' · ' + NO_PERIOD) : '') +
+                      (known && (ev.filters || []).length ? ' · where ' + ev.filters.join(' and ') : ''),
                       ev.ok ? 'pill--ran' : 'pill--failed', ev.ok ? 'ran' : 'failed');
     row.head.appendChild(icon('chevron', 'chev step__chev'));
     row.head.setAttribute('aria-expanded', 'false');
@@ -269,7 +275,9 @@
     });
     row.li.appendChild(body);
     var step = { ok: !!ev.ok, li: row.li, head: row.head, body: body, known: known,
-                 tables: known ? ev.tables : [], periods: periods, complete: complete };
+                 tables: known ? ev.tables : [], periods: periods, complete: complete,
+                 calculation: typeof ev.calculation === 'string' ? ev.calculation : null,
+                 filters: Array.isArray(ev.filters) ? ev.filters : [] };
     m.steps.push(step);
     if (m.pendingRow) m.list.insertBefore(row.li, m.pendingRow); else m.list.appendChild(row.li);
     return step;
@@ -283,9 +291,9 @@
   function renderTool(m) {
     var n = m.steps.length, running = m.status === 'running', pending = queryPending(m);
     var failed = m.steps.filter(function (s) { return !s.ok; }).length;
-    m.tool.hidden = n === 0 && !running;                 // shown for the whole run, so nothing jumps
+    m.tool.hidden = n === 0 && !running && m.status !== 'done';   // a finished run always says how many ran (A1)
     m.toolLabel.textContent = pending ? 'Running query ' + m.queryRunning + '…'
-      : n === 0 ? 'No queries yet'
+      : n === 0 ? (running ? 'No queries yet' : 'Ran 0 queries')
       : 'Ran ' + n + (n === 1 ? ' query' : ' queries') + (failed ? ' · ' + failed + ' failed' : '');
     m.liveDot.hidden = !running;
     m.toolHead.setAttribute('aria-expanded', String(m.toolOpen));
@@ -335,13 +343,24 @@
     if (m.status === 'done' && STOP_LABELS[m.stopReason]) parts.push(STOP_LABELS[m.stopReason]);
     // New tokens (not served from the prompt cache) stay in the logs and reports, not on screen (R7).
     if (m.tokens && m.tokens.total) {
-      parts.push(fmt(m.tokens.input) + ' input', fmt(m.tokens.output) + ' output', fmt(m.tokens.total) + ' total tokens');
+      parts.push(fmt(m.tokens.input) + ' input', fmt(m.tokens.output) + ' output',
+                 fmt(m.tokens.total) + ' total tokens (input + output across calls, incl. cached input)');
     }
     if (m.modelSteps) parts.push(m.modelSteps + (m.modelSteps === 1 ? ' step' : ' steps'));
     parts.push(m.seconds.toFixed(1) + ' s');
     m.stats.textContent = parts.join(' · ');
   }
-  function renderRun(m) { renderTool(m); renderAnswer(m); renderStats(m); pin(); }
+  // A1 (Astra review): an answer with no successful workbook query says so, persistently, live and replay.
+  function renderNoQuery(m) {
+    var show = m.status === 'done' && !!m.noQuery;
+    if (show && !m.noQueryNode) {
+      m.noQueryNode = el('div', 'noquery', NO_QUERY);
+      m.noQueryNode.setAttribute('role', 'note');
+      m.node.insertBefore(m.noQueryNode, m.answerText.parentNode);
+    }
+    if (m.noQueryNode) m.noQueryNode.hidden = !show;
+  }
+  function renderRun(m) { renderTool(m); renderNoQuery(m); renderAnswer(m); renderStats(m); pin(); }
 
   /* ---- error bubble ---- */
   function addError(m, ev) {
@@ -398,7 +417,9 @@
   }
   function setHealth(h) {
     DEMO.health = h || {};
-    var s = h && h.ok ? 'ready' : (h && h.replay_only ? 'replay only' : (h && h.ollama && h.pulled ? 'loading' : 'offline'));
+    // A9: "ready" only once both modes are warmed; a loaded model that is not warmed says "loaded".
+    var s = h && h.ok ? (h.warmed === false ? 'loaded' : 'ready')
+      : (h && h.replay_only ? 'replay only' : (h && h.ollama && h.pulled ? 'loading' : 'offline'));
     ui.status.dataset.state = s;
     ui.statusText.textContent = s;                       // the markup supplies the word "Model"
     if (h && h.model) { DEMO.config.model = h.model; ui.modelName.textContent = h.model; }
@@ -439,6 +460,15 @@
   }
   function renderCompare() {
     ui.cards.textContent = '';
+    // A6: two cards for two different questions are flagged, never silently compared.
+    var a = state.last.lost, b = state.last.context;
+    if (!ui.mismatch) {
+      ui.mismatch = el('div', 'compare__mismatch',
+        'These two cards answer different questions. Ask the same question in both modes to compare them.');
+      ui.mismatch.setAttribute('role', 'note');
+      ui.cards.parentNode.insertBefore(ui.mismatch, ui.cards);
+    }
+    ui.mismatch.hidden = !(a && b && normQuestion(a.question) !== normQuestion(b.question));
     var top = Math.max(1, state.last.lost ? state.last.lost.total : 0, state.last.context ? state.last.context.total : 0);
     DEMO.modes.forEach(function (mode) {
       var r = state.last[mode.id];
@@ -452,7 +482,8 @@
       if (r && r.recorded) head.appendChild(recordedPill(r.savedAt));
       card.appendChild(head);
       if (!r) {
-        card.appendChild(el('div', 'card__empty', 'No run yet in this mode'));
+        card.appendChild(el('div', 'card__empty', state.attempted[mode.id]
+          ? 'No answer yet for the last question asked in this mode' : 'No run yet in this mode'));
         ui.cards.appendChild(card);
         return;
       }
@@ -470,20 +501,32 @@
       more.addEventListener('click', function () { state.wide[mode.id] = !state.wide[mode.id]; sync(); });
       sync();
       card.appendChild(ans); card.appendChild(more);
-      // What the answer rests on, from the run's own SQL (R1): the period it filtered and the tables it read.
+      if (r.noQuery) {                                   // A1: as prominent as the answer it qualifies
+        var why = [];
+        if (r.failedQueries) why.push(r.failedQueries + ' failed ' + (r.failedQueries === 1 ? 'query' : 'queries'));
+        if (r.noTableQueries) why.push(r.noTableQueries + (r.noTableQueries === 1 ? ' query' : ' queries') + ' read no table');
+        var nq = el('div', 'noquery', NO_QUERY + ' (' + (why.length ? why.join(', ') : 'ran 0 queries') + ')');
+        nq.setAttribute('role', 'note');
+        card.appendChild(nq);
+      }
+      // What the answer rests on, from the run's own SQL (R1, Astra A4/A5): only what the parser is sure of.
       var facts = el('dl', 'card__facts');
-      // Only what the parser is sure of: other date conditions are pointed to, never guessed.
-      var period = !r.known ? 'not in this recording'
-        : r.periods.length ? r.periods.join('; ') + (r.complete ? '' : ' · and other date conditions: see the query')
-        : r.complete ? 'no date filter' : 'date conditions not summarised: see the query';
-      [['Period in its SQL', period],
-       ['Tables read', !r.known ? 'not in this recording' : r.tables.length ? r.tables.join(', ') : 'none']].forEach(function (f) {
+      var period = r.noQuery ? 'none: no query ran successfully'
+        : !r.known ? 'not in this recording: see the SQL'
+        : r.periods.length ? r.periods.join('; ') + (r.complete ? '' : ' · and other date conditions: see the SQL')
+        : NO_PERIOD;
+      var rows = [];
+      if (!r.noQuery && r.calcKnown && r.calculations.length) rows.push(['Calculation', r.calculations.join('; ')]);
+      rows.push(['Tables and date filters', r.noQuery ? 'none: no query ran successfully'
+        : !r.known ? period : (r.tables.length ? r.tables.join(', ') : 'no table') + ' · ' + period]);
+      if (!r.noQuery && r.known && r.filters.length) rows.push(['Other filters', r.filters.join(' and ')]);
+      rows.forEach(function (f) {
         facts.appendChild(el('dt', null, f[0]));
         facts.appendChild(el('dd', null, f[1]));
       });
       card.appendChild(facts);
       var nums = el('div', 'card__nums');
-      var blocks = [[fmt(r.total), 'total tokens']];
+      var blocks = [[fmt(r.total), 'total input + output tokens across calls, incl. cached input']];
       blocks.push([String(r.steps), r.steps === 1 ? 'step' : 'steps'], [r.seconds.toFixed(1), 'seconds']);
       blocks.forEach(function (p) {
         var b = el('div', 'num-block');
@@ -615,6 +658,8 @@
         return;
       case 'error':
         if (ev.code === 'busy') {
+          if (state.last[m.mode] === null && m.prevLast) state.last[m.mode] = m.prevLast;   // the run never started
+          if (!ui.compare.hidden) renderCompare();
           endRun(m); m.status = 'replaced'; removeMessage(m); toast('An answer is still running');
           if (!ui.question.value) { ui.question.value = m.question; autoGrow(); }   // the typed question is not lost
           return;
@@ -645,15 +690,25 @@
     m.tokens = { input: ev.input, output: ev.output, total: ev.total, cached: ev.cached, new: ev.new };
     m.modelSteps = ev.steps;
     m.stopReason = ev.stop_reason || 'answer';
-    m.seconds = m.source ? m.source.seconds() : m.seconds;     // page stopwatch: click to the done event
+    // A8: once done, the final figure is the server's own seconds for the run (the stopwatch runs until then).
+    m.seconds = typeof ev.seconds === 'number' ? ev.seconds : (m.source ? m.source.seconds() : m.seconds);
     m.serverSeconds = ev.seconds;
     m.toolOpen = false;
     endRun(m);
     if (ui.status.dataset.state !== 'ready') refreshHealth();   // an answer arrived: ask the server again
-    var ran = m.steps.filter(function (s) { return s.ok; });
+    // A1: only a query that ran AND read a workbook table backs a figure. An empty list proves nothing,
+    // and SELECT 1250000 * 1.08 reads no data. (A recording made before R1 has no table list: trusted.)
+    var ran = m.steps.filter(function (s) { return s.ok && (!s.known || s.tables.length > 0); });
+    m.noQuery = ran.length === 0;
+    m.failedQueries = m.steps.filter(function (s) { return !s.ok; }).length;
+    m.noTableQueries = m.steps.length - ran.length - m.failedQueries;
     state.last[m.mode] = { question: m.question, answer: m.answer, total: ev.total || 0,
-      known: ran.every(function (s) { return s.known; }),
-      complete: ran.every(function (s) { return s.complete; }),
+      noQuery: m.noQuery, failedQueries: m.failedQueries, noTableQueries: m.noTableQueries,
+      known: ran.length > 0 && ran.every(function (s) { return s.known; }),
+      complete: ran.length > 0 && ran.every(function (s) { return s.complete; }),
+      calculations: unique(ran.map(function (s) { return s.calculation ? [s.calculation] : []; })),
+      calcKnown: ran.length > 0 && ran.every(function (s) { return !!s.calculation; }),
+      filters: unique(ran.map(function (s) { return s.filters; })),
       tables: unique(ran.map(function (s) { return s.tables; })),
       periods: unique(ran.map(function (s) { return s.periods; })), steps: ev.steps || 0, seconds: m.seconds,
       recorded: m.recorded, savedAt: m.savedAt };
@@ -754,6 +809,10 @@
     hidePicker();
     var m = createRun(question, mode, false);
     state.running = m;
+    m.prevLast = state.last[mode];
+    state.last[mode] = null;                 // A6: this side's Compare card never shows the previous answer
+    state.attempted[mode] = question;
+    if (!ui.compare.hidden) renderCompare();
     state.lastAsked = question;              // Arrow Up in an empty box brings it back (same words, other mode)
     ui.question.value = '';
     autoGrow();
@@ -764,11 +823,12 @@
     state.cutoffTimer = setTimeout(function () {
       if (state.running !== m) return;
       // Offer the recording only when a real saved run exists for this question in this mode.
-      var canReplay = !!findRecorded(m.mode, m.question);
+      var rec = findRecorded(m.mode, m.question);
+      var canReplay = !!(rec && rec.events);                // only what this browser holds (A3)
       ui.bannerReplay.hidden = !canReplay;
       ui.playRecordedBtn.hidden = !canReplay;
       ui.banner.hidden = false;
-      announce(canReplay ? 'Taking longer than usual. Press R to play the recorded run.' : 'Taking longer than usual.');
+      announce(canReplay ? 'Reminder: this is taking a while. Press R to play the recorded run.' : 'Reminder: this is taking a while.');
     }, DEMO.config.cutoffSeconds * 1000);
   }
 
@@ -840,6 +900,11 @@
 
   function startReplay(target, rec) {
     hidePicker();
+    // A3: never stop a live run for a take this browser does not already hold.
+    if (target && target.kind === 'run' && target.status === 'running' && !rec.events) {
+      toast('That recorded run is not loaded in this browser');
+      return;
+    }
     if (target) {
       // Ending the live run aborts its request; the server then cancels the model (step 5).
       if (target.kind === 'run') { endRun(target); target.status = 'replaced'; }
@@ -874,30 +939,75 @@
 
   // The saved runs R may replay: real runs the server recorded with this model, config,
   // workbook and prompt (GET /recorded marks them "current"), newest first.
+  // A take the page can play: its events end with a complete answer (Astra review A3/A11).
+  function playable(events) {
+    var last = Array.isArray(events) && events.length ? events[events.length - 1] : null;
+    return !!(last && last.ev && last.ev.type === 'done' && last.ev.stop_reason === 'answer' && String(last.ev.answer || '').trim());
+  }
+  // R4c + Astra A3: load the take R plays for each question and mode (the server's selection: pinned,
+  // else newest complete) into memory now. The browser keeps every take it has verified, by id, so a
+  // later failed refresh never takes away what already works; the header counts what the BROWSER holds.
   function loadRecorded() {
-    return fetch('/recorded').then(function (r) { return r.json(); }).then(function (body) {
-      DEMO.recorded = (body.runs || []).filter(function (x) { return x.ok && x.current; });
-      setReplayNote(body.coverage);
-      // R4c: load every verified recording now, so R plays from memory and never waits on the server.
-      return Promise.all(DEMO.recorded.map(function (rec) {
+    DEMO.cache = DEMO.cache || {};
+    return fetch('/recorded').then(function (r) {
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.json();
+    }).then(function (body) {
+      var runs = (body.runs || []).filter(function (x) { return x.ok && x.current && x.selected; });
+      return Promise.all(runs.map(function (rec) {
+        if (DEMO.cache[rec.id]) { rec.events = DEMO.cache[rec.id]; return null; }
         return fetch('/recorded/' + encodeURIComponent(rec.id)).then(function (r) {
           return r.ok ? r.json() : null;
-        }).then(function (record) { if (record && record.events) rec.events = record.events; }).catch(function () {});
-      }));
-    }).catch(function () { DEMO.recorded = []; setReplayNote(null); });
+        }).then(function (record) {
+          if (record && playable(record.events)) { DEMO.cache[rec.id] = record.events; rec.events = record.events; }
+        }).catch(function () {});
+      })).then(function () {
+        var failed = 0;
+        var kept = runs.map(function (rec) {
+          if (rec.events) return rec;
+          failed++;
+          // keep the take this browser already plays for that question and mode until the new one loads
+          return (DEMO.recorded || []).filter(function (old) {
+            return old.events && old.mode === rec.mode && sameQuestion(old.question, rec.question);
+          })[0] || null;
+        }).filter(Boolean);
+        DEMO.recorded = kept;
+        DEMO.selected = runs;
+        DEMO.coverage = body.coverage || null;
+        DEMO.replayFailed = failed ? failed + (failed === 1 ? ' recording' : ' recordings') + ' could not be downloaded' : '';
+        setReplayNote();
+      });
+    }).catch(function (e) {
+      DEMO.replayFailed = 'the last download of the recordings failed (' + (e && e.message || 'network') + ')';
+      setReplayNote();                                   // DEMO.recorded and the cache stay as they were
+    });
   }
-  // The fallback needs one current recording per rehearsal question per mode (the server counts
-  // them: coverage). Short of that, the header says so, so the presenter knows R may play nothing.
-  function setReplayNote(cov) {
+  // The fallback needs one complete take per rehearsal question per mode, loaded in this browser.
+  // Short of that, the header says so, so the presenter knows R may play nothing.
+  function setReplayNote() {
+    var cov = DEMO.coverage;
     // Short in the header (it must never cover the mode switch); the detail is the tooltip.
     var short = '', detail = '';
-    if (!cov) { short = 'Replay not ready'; detail = 'The recordings could not be read.'; }
-    else if (cov.error) { short = 'Replay not ready: config'; detail = cov.error; }
-    else if (!cov.expected || cov.ready < cov.expected) {
-      short = 'Replay not ready: ' + cov.ready + ' of ' + cov.expected;
-      detail = cov.ready + ' of ' + cov.expected + ' recordings'
+    var ids = cov && Array.isArray(cov.ids) ? cov.ids : [];
+    // a question and mode counts when this browser holds a playable take for it (the selected one, or the
+    // one it kept because the selected one failed to download)
+    var held = ids.filter(function (id) {
+      var sel = (DEMO.selected || []).filter(function (r) { return r.id === id; })[0];
+      return !!sel && (DEMO.recorded || []).some(function (r) {
+        return r.events && r.mode === sel.mode && sameQuestion(r.question, sel.question);
+      });
+    }).length;
+    if (!cov) { short = 'No replay'; detail = 'The recordings could not be read' + (DEMO.replayFailed ? ': ' + DEMO.replayFailed : '') + '.'; }
+    else if (cov.error) { short = 'Replay: config'; detail = 'Replay not ready: ' + cov.error; }
+    else if (!cov.expected || held < cov.expected) {
+      short = 'Replay ' + held + ' of ' + cov.expected;          // short: it must never cover the mode switch
+      detail = 'Replay not ready: ' + held + ' of ' + cov.expected + ' recorded takes loaded in this browser (' + cov.ready + ' on the server, ' + (cov.pinned || 0) + ' pinned)'
         + ((cov.missing || []).length ? '. Missing: ' + cov.missing.map(function (x) { return x.mode + ': ' + x.question; }).join('; ') : '')
-        + ((cov.invalid || []).length ? '. Unreadable: ' + cov.invalid.map(function (x) { return x.id; }).join(', ') : '');
+        + ((cov.invalid || []).length ? '. Unreadable: ' + cov.invalid.map(function (x) { return x.id; }).join(', ') : '')
+        + (DEMO.replayFailed ? '. Also: ' + DEMO.replayFailed : '');
+    } else if (DEMO.replayFailed) {
+      short = 'Replay: refresh failed';
+      detail = 'All ' + held + ' takes are loaded in this browser; ' + DEMO.replayFailed + '.';
     }
     ui.replayNote.textContent = short;
     ui.replayNote.title = detail;

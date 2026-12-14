@@ -156,7 +156,7 @@ def test_recorded_index_reports_replay_coverage_per_preset_and_mode(client):
     presets = server.preset_questions()
     assert presets and len(presets) == 3
     cov = body["coverage"]
-    assert cov == {"expected": 6, "ready": 0, "invalid": [], "error": "",
+    assert cov == {"expected": 6, "ready": 0, "invalid": [], "error": "", "ids": [], "pinned": 0,
                    "missing": [{"question": q, "mode": m} for q in presets for m in ("lost", "context")]}
 
 
@@ -179,11 +179,46 @@ def test_question_matching_ignores_only_trivial_typing_differences():
             assert n(q) != n(g["recorded"]), q
 
 
+def _take(i, q, mode, pinned_ok=True, complete=True):
+    return {"id": f"{i}-{mode}", "ok": True, "current": True, "complete": complete, "question": q, "mode": mode}
+
+
+def test_a_pinned_take_is_played_and_newer_runs_never_replace_it():
+    """Astra review A2: a newer run is history; the pinned take stays what R plays."""
+    runs = [_take("3new", Q, "lost"), _take("2pinned", Q, "lost"), _take("1old", Q, "lost")]   # newest first
+    replay.select(runs, ["2pinned-lost"])
+    assert [r["id"] for r in runs if r["selected"]] == ["2pinned-lost"]
+    replay.select(runs, [])
+    assert [r["id"] for r in runs if r["selected"]] == ["3new-lost"]        # no pin: newest complete
+
+
+def test_an_incomplete_take_is_never_selected_even_when_pinned():
+    """Astra review A2/A11: a reply cut at the output or step limit can never replace the verified take."""
+    runs = [_take("3cut", Q, "context", complete=False), _take("2good", Q, "context")]
+    replay.select(runs, ["3cut-context"])
+    assert [r["id"] for r in runs if r["selected"]] == ["2good-context"]
+    assert replay.is_complete({"stop_reason": "answer", "answer": "x"})
+    assert not replay.is_complete({"stop_reason": "output_limit", "answer": "x"})
+    assert not replay.is_complete({"stop_reason": "answer", "answer": " "})
+
+
+def test_the_six_shipped_takes_are_pinned_and_complete():
+    """Astra review A2: the verified six are pinned, one per question and mode, all ended with an answer."""
+    store = replay.ReplayStore(ROOT / "replay")
+    pins = store.pinned()
+    assert len(pins) == 6 and len(set(pins)) == 6
+    for name in pins:
+        rec = store.load(name)
+        assert rec["events"][-1]["ev"]["stop_reason"] == "answer", name
+    assert {(replay.normalize_question(store.load(n)["question"]), store.load(n)["mode"]) for n in pins} == \
+        {(replay.normalize_question(q), m) for q in server.preset_questions() for m in ("lost", "context")}
+
+
 def test_coverage_counts_a_recording_whose_question_differs_only_trivially(client, monkeypatch):
     qs = ["What's our revenue last quarter?", "How much cash did we collect last quarter?", "Credit notes?"]
     monkeypatch.setitem(server.STATE.demo.cfg, "questions", qs)
-    runs = [{"id": "a", "ok": True, "current": True, "question": "  what\u2019s our revenue last quarter ", "mode": "lost"},
-            {"id": "b", "ok": True, "current": True, "question": "What is our revenue last quarter?", "mode": "context"}]
+    runs = [{"id": "a", "ok": True, "current": True, "complete": True, "question": "  what\u2019s our revenue last quarter ", "mode": "lost"},
+            {"id": "b", "ok": True, "current": True, "complete": True, "question": "What is our revenue last quarter?", "mode": "context"}]
     monkeypatch.setattr(server.replay.ReplayStore, "index", lambda self, **k: runs)
     cov = client.get("/recorded").json()["coverage"]
     assert cov["ready"] == 1 and {"question": qs[0], "mode": "context"} in cov["missing"] and cov["error"] == ""
@@ -204,7 +239,7 @@ def test_invalid_rehearsal_questions_refuse_replay_readiness(client, monkeypatch
     """Duplicate or missing questions must never count the same two recordings as 6 of 6."""
     monkeypatch.setitem(server.STATE.demo.cfg, "questions", questions)
     one = ["What was our revenue last quarter?"]
-    runs = [{"id": f"r{m}", "ok": True, "current": True, "question": one[0], "mode": m} for m in ("lost", "context")]
+    runs = [{"id": f"r{m}", "ok": True, "current": True, "complete": True, "question": one[0], "mode": m} for m in ("lost", "context")]
     monkeypatch.setattr(server.replay.ReplayStore, "index", lambda self, **k: runs)
     cov = client.get("/recorded").json()["coverage"]
     assert cov["ready"] == 0 and cov["expected"] == 6 and why in cov["error"], cov
@@ -214,7 +249,7 @@ def test_valid_rehearsal_questions_count_distinct_pairs(client, monkeypatch):
     qs = ["What was our revenue last quarter?", "How much cash did we collect last quarter?",
           "How much did credit notes reduce revenue last quarter?"]
     monkeypatch.setitem(server.STATE.demo.cfg, "questions", qs)
-    runs = [{"id": f"r{i}{m}", "ok": True, "current": True, "question": q, "mode": m}
+    runs = [{"id": f"r{i}{m}", "ok": True, "current": True, "complete": True, "question": q, "mode": m}
             for i, q in enumerate(qs) for m in ("lost", "context")]
     runs += [dict(runs[0], id="dup")]          # a second recording of a pair counts once
     monkeypatch.setattr(server.replay.ReplayStore, "index", lambda self, **k: runs)
@@ -225,7 +260,7 @@ def test_valid_rehearsal_questions_count_distinct_pairs(client, monkeypatch):
 @pytest.mark.parametrize("content", ["[]", "null", "42", '"text"', '{"format": 1}', "{not json", ""])
 def test_a_malformed_recording_is_skipped_and_the_rest_still_index(tmp_path, content):
     store = replay.ReplayStore(tmp_path)
-    src = sorted((ROOT / "replay").glob("*.json"))
+    src = [ROOT / "replay" / n for n in replay.ReplayStore(ROOT / "replay").pinned()]   # newer runs are history
     assert len(src) == 6
     for f in src:
         (tmp_path / f.name).write_bytes(f.read_bytes())
@@ -239,7 +274,7 @@ def test_a_malformed_recording_is_skipped_and_the_rest_still_index(tmp_path, con
 
 def test_coverage_names_a_malformed_recording_and_counts_it_missing(client, monkeypatch, capsys):
     qs = server.preset_questions()
-    runs = [{"id": f"r{i}{m}", "ok": True, "current": True, "question": q, "mode": m}
+    runs = [{"id": f"r{i}{m}", "ok": True, "current": True, "complete": True, "question": q, "mode": m}
             for i, q in enumerate(qs) for m in ("lost", "context")][1:]
     runs.append({"id": "20261213-235959-000-lost.json", "ok": False, "reason": "ValueError: not a recorded run"})
     monkeypatch.setattr(server.replay.ReplayStore, "index", lambda self, **k: runs)

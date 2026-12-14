@@ -137,6 +137,27 @@ def test_health_ready(client):
     assert r.status_code == 200 and r.json()["ok"] and r.json()["loaded"] and r.json()["pulled"]
 
 
+def test_health_says_loaded_until_the_warm_up_of_both_modes_is_complete(client, monkeypatch, tmp_path):
+    """Astra review A9: ok (model loaded) and warmed (both modes' prompts cached) are reported apart."""
+    use(Scripted([]))
+    monkeypatch.setattr(server, "warm_state_path", lambda c: tmp_path / "none.json")
+    body = client.get("/health").json()
+    assert body["ok"] and body["warmed"] is False and "warm-up" in body["message"]
+    monkeypatch.setattr(server, "warmed", lambda demo: True)
+    body = client.get("/health").json()
+    assert body["ok"] and body["warmed"] is True and body["message"] == "ready"
+
+
+def test_health_forgets_the_warm_up_when_the_model_is_unloaded(client, monkeypatch, tmp_path):
+    """An unloaded model lost its prompt cache: the next load is not warm (review of the A9 fix)."""
+    record = tmp_path / "warm.json"
+    record.write_text("{}", encoding="utf-8")
+    monkeypatch.setattr(server, "warm_state_path", lambda c: record)
+    use(Scripted([], ps={"models": []}))
+    client.get("/health")
+    assert not record.exists()
+
+
 def test_health_model_not_pulled(client):
     use(Scripted([], tags={"models": []}, ps={"models": []}))
     r = client.get("/health")

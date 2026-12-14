@@ -369,6 +369,11 @@ def main() -> int:
                 # With no saved run for this question and mode, the banner must not offer one (audit 2-3-4).
                 report["states"]["timeout_banner"] = cdp.js("(() => { const b = document.getElementById('timeoutBanner'); const btn = document.getElementById('playRecordedBtn'); return {text: b.innerText.trim(), replay_offered: btn.offsetParent !== null || document.getElementById('bannerReplay').offsetParent !== null, recorded_runs_known: AssistantUI.DEMO.recorded.length, live: document.getElementById('live').textContent}; })()")
                 report["states"]["tool_label_running"] = cdp.js("AssistantUI.state.running && AssistantUI.state.running.toolLabel.textContent")
+                if report["states"]["timeout_banner"]["replay_offered"]:
+                    # A pinned recording exists for this question: R would rightly replace the live run, and this
+                    # check needs the live run. R with a recording is covered by tests\replay_check.py.
+                    report["states"]["r_without_saved_run"] = "skipped: a recorded run exists for this question"
+                    return
                 cdp.js("document.activeElement && document.activeElement.blur()")
                 cdp.key("r", "KeyR", 82, "r")
                 cdp.pump(0.4)
@@ -404,12 +409,8 @@ def main() -> int:
             logs = [p for p in glob.glob(str(ROOT / "runs" / f"*-{mode}.jsonl")) if os.path.getmtime(p) >= since]
             ev = [json.loads(x)["event"] for x in open(max(logs, key=os.path.getmtime), encoding="utf-8")
                   if json.loads(x)["kind"] == "tool"] if logs else []
-            ok = [e for e in ev if e.get("ok")]
-            periods = "; ".join(dict.fromkeys(p for e in ok for p in e["periods"]))
-            complete = all(e["periods_complete"] for e in ok)
-            want = [(periods + ("" if complete else " · and other date conditions: see the query")) if periods
-                    else ("no date filter" if complete else "date conditions not summarised: see the query"),
-                    ", ".join(dict.fromkeys(t for e in ok for t in e["tables"])) or "none"]
+            from card_facts import card_lines   # the card's lines, built from the logged facts (Astra A1/A4/A5)
+            want = card_lines([e for e in ev if e.get("ok")])
             shown = cdp.js(f"[...document.querySelectorAll('.card[data-mode=\"{mode}\"] .card__facts dd')].map(d => d.textContent)")
             facts[mode] = {"shown": shown, "from_log": want}
             if shown != want:

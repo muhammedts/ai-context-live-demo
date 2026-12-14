@@ -95,6 +95,14 @@ def test_the_page_shows_no_suggested_questions():
     assert 'class="empty__hint"' in page
 
 
+def test_the_page_never_says_no_date_filter_and_names_a_no_query_answer():
+    """Astra review A1/A5: unknown periods say "No period extracted", and an answer with no query says so."""
+    page = open(Path(__file__).resolve().parents[1] / "web" / "app.js", encoding="utf-8").read()
+    assert "no date filter" not in page.lower()
+    assert "No workbook query: this figure was not computed from the data" in page
+    assert "No period extracted — see the SQL" in page
+
+
 # ---------------------------------------------------------------- step 2/5 audit (13 Dec 2026): Codex's cases and siblings
 # The model's own queries, as the run log has them, prove the calculation when the text does not.
 CASH_SQL = [{"sql": "SELECT SUM(AMT_LC) FROM RCPT WHERE VAL_DT >= DATE '2026-07-01' AND VAL_DT <= DATE '2026-09-30'",

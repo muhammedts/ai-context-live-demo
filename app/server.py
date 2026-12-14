@@ -196,6 +196,9 @@ class Demo:
         path = workbook_path or self.cfg.get("workbook") or DEFAULT_WORKBOOK
         self.workbook_path = Path(path) if Path(path).is_absolute() else ROOT / path
         self.wb = load_workbook(self.workbook_path)
+        # DATE/TIMESTAMP columns: lets the query facts tell "no date filter" from "not read" (Astra A5)
+        self.date_columns = frozenset(c for cols in self.wb.columns.values() for c, t in cols
+                                      if str(t).upper().startswith(("DATE", "TIMESTAMP")))
         # This process needs only the texts and table list; every query runs in the worker's own copy.
         self.wb.con.close()
         for line in self.wb.unmatched_context:   # a typo in a context sheet must not pass silently
@@ -388,7 +391,7 @@ class Demo:
             return ev, f"Tool error: {err}"
         result, summary = self.worker.run(sql)
         ev = {"type": "step", "step": step, "query_no": query_no, "sql": sql, "summary": summary,
-              **sql_facts(sql, self.wb.tables),   # tables read and date filters, from the parser (R1)
+              **sql_facts(sql, self.wb.tables, self.date_columns),   # from the parser (R1, Astra A4/A5)
               "ok": result.ok, "error": result.error, "result": result.text[:STEP_RESULT_CHARS],
               "seconds": round(result.seconds, 3)}
         return ev, result.text
@@ -529,8 +532,9 @@ def recorded_index():
     Broken recordings are skipped one by one, named in `invalid` and in the server log."""
     demo = STATE.demo
     prompts = {m: demo.prompt_sha256(m) for m in ("lost", "context")}
-    runs = replay.ReplayStore(STATE.replay_dir).index(
-        model=demo.cfg["model"], cfg=demo.cfg, workbook_sha256=demo.workbook_sha256, prompts=prompts)
+    store = replay.ReplayStore(STATE.replay_dir)
+    runs = store.index(model=demo.cfg["model"], cfg=demo.cfg, workbook_sha256=demo.workbook_sha256, prompts=prompts)
+    replay.select(runs, store.pinned())     # the one take per question and mode R plays (Astra A2)
     invalid = [{"id": r["id"], "reason": r.get("reason", "")} for r in runs if not r.get("ok")]
     for bad in invalid:
         key = (bad["id"], bad["reason"])
@@ -541,12 +545,14 @@ def recorded_index():
     expected = REHEARSAL_QUESTIONS * 2
     if error:
         return {"runs": runs, "coverage": {"expected": expected, "ready": 0, "missing": [], "invalid": invalid,
-                                           "error": error}}
+                                           "ids": [], "pinned": 0, "error": error}}
     norm = replay.normalize_question
-    have = {(norm(r["question"]), r["mode"]) for r in runs if r.get("ok") and r.get("current")}
+    have = {(norm(r["question"]), r["mode"]): r for r in runs if r.get("selected")}   # pinned, else newest complete
     need = {(norm(q), m): (q, m) for q in questions for m in ("lost", "context")}   # distinct pairs only
     missing = [{"question": q, "mode": m} for k, (q, m) in need.items() if k not in have]
+    ids = [have[k]["id"] for k in need if k in have]
     return {"runs": runs, "coverage": {"expected": len(need), "ready": len(need) - len(missing), "missing": missing,
+                                       "ids": ids, "pinned": sum(1 for k in need if k in have and have[k]["pinned"]),
                                        "invalid": invalid, "error": ""}}
 
 
@@ -565,8 +571,9 @@ def recorded_one(name: str):
     # here from each step's own recorded SQL by the same parser a live run uses; the sealed file is unchanged.
     for item in record.get("events", []):
         ev = item.get("ev") if isinstance(item, dict) else None
-        if isinstance(ev, dict) and ev.get("type") == "step" and "tables" not in ev and isinstance(ev.get("sql"), str):
-            ev.update(sql_facts(ev["sql"], STATE.demo.wb.tables))
+        if isinstance(ev, dict) and ev.get("type") == "step" and isinstance(ev.get("sql"), str):
+            for key, value in sql_facts(ev["sql"], STATE.demo.wb.tables, STATE.demo.date_columns).items():
+                ev.setdefault(key, value)   # only fields the recording does not have; its own fields stay
     return record
 
 
@@ -607,10 +614,42 @@ def health():
         out["message"] = str(e)
         return JSONResponse(out, status_code=503)
     out["ok"] = out["pulled"] and out["loaded"]
-    out["message"] = ("ready" if out["ok"] else
+    if out["pulled"] and not out["loaded"]:    # unloaded: the warmed prompts are gone with it
+        try:
+            warm_state_path(cfg).unlink()
+        except OSError:
+            pass
+    out["warmed"] = out["ok"] and warmed(demo)
+    out["message"] = (("ready" if out["warmed"] else "loaded; the warm-up of both modes is not complete") if out["ok"] else
                       f"model {model} is not pulled (run: ollama pull {model})" if not out["pulled"] else
                       f"model {model} is pulled but not loaded yet (ask one question to load it)")
     return JSONResponse(out, status_code=200 if out["ok"] else 503)
+
+
+def ollama_key(url: str) -> str:
+    """host_port of a loopback Ollama address, with localhost and 127.0.0.1 the same."""
+    parts = urlsplit(str(url))
+    host = (parts.hostname or "").lower()
+    host = "127.0.0.1" if host in ("localhost", "::1") else host
+    return f"{host}_{parts.port or 11434}"
+
+
+def warm_state_path(cfg: dict) -> Path:
+    """One warm-up record per Ollama address: a rehearsal on another Ollama never touches the stage's."""
+    return ROOT / cfg.get("run_log_dir", "runs") / f"warm-state-{ollama_key(cfg['ollama_host'])}.json"
+
+
+def warmed(demo: "Demo") -> bool:
+    """True when app.warm finished for this model, this Ollama address and both modes' current prompts
+    (Astra review A9). The page shows "Model ready" only then; before, "Model loaded". /health removes the
+    record when the model is not loaded (its prompt cache went with it), and app.warm removes it when it starts."""
+    try:
+        s = json.loads(warm_state_path(demo.cfg).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    prompts = s.get("prompts") or {}
+    return (s.get("model") == demo.cfg["model"] and ollama_key(s.get("ollama_host", "")) == ollama_key(demo.cfg["ollama_host"])
+            and all(prompts.get(m) == demo.prompt_sha256(m) for m in ("lost", "context")))
 
 
 @app.get("/workbook")

@@ -218,13 +218,16 @@ def test_sql_facts_names_tables_and_date_ranges_as_written():
     from app.sqltool import sql_facts
     T = ["INV_HDR", "CN_HDR", "RCPT"]
     assert sql_facts("SELECT SUM(AMT_LC) FROM INV_HDR WHERE DOC_DT >= DATE '2026-07-01' AND DOC_DT < '2026-10-01'", T) == \
-        {"tables": ["INV_HDR"], "periods": ["DOC_DT from 2026-07-01, before 2026-10-01"], "periods_complete": True}
+        {"tables": ["INV_HDR"], "periods": ["DOC_DT from 2026-07-01, before 2026-10-01"], "periods_complete": True,
+         "calculation": "sum of AMT_LC", "filters": []}
     assert sql_facts("SELECT (SELECT SUM(AMT_LC) FROM INV_HDR WHERE DOC_DT BETWEEN '2026-07-01' AND '2026-09-30') - "
                      "(SELECT SUM(AMT_LC) FROM CN_HDR WHERE DOC_DT BETWEEN '2026-07-01' AND '2026-09-30')", T) == \
-        {"tables": ["INV_HDR", "CN_HDR"], "periods": ["DOC_DT from 2026-07-01 to 2026-09-30"], "periods_complete": True}
+        {"tables": ["INV_HDR", "CN_HDR"], "periods": ["DOC_DT from 2026-07-01 to 2026-09-30"], "periods_complete": True,
+         "calculation": "(sum of AMT_LC from INV_HDR) minus (sum of AMT_LC from CN_HDR)", "filters": []}
     assert sql_facts("SELECT SUM(AMT_LC) FROM RCPT WHERE '2026-07-01' <= VAL_DT AND VAL_DT <= CAST('2026-09-30' AS DATE)", T)[
         "periods"] == ["VAL_DT from 2026-07-01 to 2026-09-30"]
-    assert sql_facts("DROP TABLE INV_HDR", T) == {"tables": [], "periods": [], "periods_complete": True}
+    assert sql_facts("DROP TABLE INV_HDR", T) == {"tables": [], "periods": [], "periods_complete": False,
+                                                  "calculation": None, "filters": []}       # refused: nothing claimed
     assert sql_facts("SELECT SUM(AMT_LC) FROM INV_HDR", T)["periods_complete"] is True        # really no date filter
 
 
@@ -251,4 +254,81 @@ def test_sql_facts_never_states_a_period_it_did_not_read_exactly():
                      "WHERE o.DOC_DT >= '2026-07-01' AND i.DOC_DT < '2026-10-01'", T)
     assert join["periods"] == ["o.DOC_DT from 2026-07-01", "i.DOC_DT before 2026-10-01"]
     ts = sql_facts("SELECT SUM(AMT_LC) FROM INV_HDR WHERE DOC_DT >= '2026-07-01'::DATE AND DOC_DT <= '2026-09-30 23:59:59'", T)
-    assert ts == {"tables": ["INV_HDR"], "periods": ["DOC_DT from 2026-07-01 to 2026-09-30 23:59:59"], "periods_complete": True}
+    assert {k: ts[k] for k in ("tables", "periods", "periods_complete")} == \
+        {"tables": ["INV_HDR"], "periods": ["DOC_DT from 2026-07-01 to 2026-09-30 23:59:59"], "periods_complete": True}
+
+
+DATE_COLS = frozenset({"DOC_DT", "VAL_DT"})
+
+
+@pytest.mark.parametrize("sql", [
+    "SELECT SUM(AMT_LC) FROM INV_HDR WHERE DOC_DT < current_date",                          # Astra review A5
+    "SELECT SUM(AMT_LC) FROM INV_HDR WHERE DOC_DT >= (SELECT max(DOC_DT) FROM INV_HDR)",    # Astra review A5
+    "SELECT SUM(AMT_LC) FROM INV_HDR WHERE DOC_DT >= current_date - INTERVAL 90 DAY",
+    "SELECT SUM(AMT_LC) FROM INV_HDR WHERE DOC_DT IN (SELECT DOC_DT FROM CN_HDR)",
+    "SELECT SUM(AMT_LC) FROM INV_HDR WHERE DOC_DT IS NOT NULL",
+    "SELECT SUM(AMT_LC) FROM INV_HDR h JOIN CN_HDR c ON h.DOC_DT = c.DOC_DT",
+    "SELECT SUM(AMT_LC) FROM INV_HDR GROUP BY CUST_ID HAVING max(DOC_DT) > DATE '2026-07-01'",
+])
+def test_a_date_column_filtered_in_a_way_not_read_never_reads_as_no_date_filter(sql):
+    """Astra review A5: these returned no period and complete=True, which the page showed as "no date filter"."""
+    from app.sqltool import sql_facts
+    f = sql_facts(sql, ["INV_HDR", "CN_HDR"], DATE_COLS)
+    assert f["periods_complete"] is False, f
+
+
+def test_the_calculation_keeps_its_operator_and_other_filters_are_shown_as_written():
+    """Astra review A4: a subtraction is never summarised as one sum, and STS = 'PD' is shown."""
+    from app.sqltool import parse_select, sql_facts, summarize
+    T = ["INV_HDR", "CN_HDR"]
+    net = ("SELECT (SELECT SUM(AMT_LC) FROM INV_HDR WHERE DOC_DT BETWEEN '2026-07-01' AND '2026-09-30') - "
+           "COALESCE((SELECT SUM(AMT_LC) FROM CN_HDR WHERE DOC_DT BETWEEN '2026-07-01' AND '2026-09-30'), 0) AS NET")
+    f = sql_facts(net, T, DATE_COLS)
+    assert f["calculation"] == "(sum of AMT_LC from INV_HDR) minus (sum of AMT_LC from CN_HDR)"
+    assert summarize(parse_select(net), f["tables"]).startswith("(sum of AMT_LC from INV_HDR) minus")
+    paid = sql_facts("SELECT SUM(AMT_LC) FROM INV_HDR WHERE DOC_DT >= DATE '2026-07-01' AND DOC_DT < DATE '2026-10-01' "
+                     "AND STS = 'PD'", T, DATE_COLS)
+    assert paid["filters"] == ["STS = 'PD'"] and paid["periods"] == ["DOC_DT from 2026-07-01, before 2026-10-01"]
+    assert paid["periods_complete"] is True
+    grouped = sql_facts("SELECT CUST_ID, SUM(AMT_LC) FROM INV_HDR GROUP BY CUST_ID", T, DATE_COLS)
+    assert grouped["calculation"] is None          # not a simple shape: the page shows no calculation line
+    plain = sql_facts("SELECT SUM(AMT_LC) FROM INV_HDR", T, DATE_COLS)
+    assert plain["periods"] == [] and plain["periods_complete"] is True
+
+
+# ---------------------------------------------------------------- review of the Astra fixes (14 Dec 2026)
+
+@pytest.mark.parametrize("sql", [
+    # all invoices minus Q3 credit notes: the quarter belongs to one side only
+    "SELECT SUM(AMT_LC) - (SELECT SUM(AMT_LC) FROM CN_HDR WHERE DOC_DT >= '2026-07-01' AND DOC_DT < '2026-10-01') FROM INV_HDR",
+    "SELECT (SELECT SUM(AMT_LC) FROM INV_HDR) - (SELECT SUM(AMT_LC) FROM CN_HDR WHERE DOC_DT >= '2026-07-01')",
+    "SELECT SUM(AMT_LC) FROM INV_HDR WHERE DOC_DT >= '2026-07-01' QUALIFY DOC_DT = MAX(DOC_DT) OVER ()",
+    "SELECT SUM(AMT_LC) FROM (SELECT * FROM INV_HDR WHERE DOC_DT >= '2026-01-01' ORDER BY DOC_DT DESC LIMIT 10)",
+])
+def test_a_period_is_never_complete_when_part_of_the_figure_escapes_it(sql):
+    from app.sqltool import sql_facts
+    assert sql_facts(sql, ["INV_HDR", "CN_HDR"], DATE_COLS)["periods_complete"] is False
+
+
+def test_other_filters_are_shown_whole_with_their_column_and_any_not():
+    from app.sqltool import sql_facts
+    f = sql_facts("SELECT SUM(AMT_LC) FROM INV_HDR WHERE DOC_DT >= '2026-07-01' AND STS NOT LIKE 'X%' AND STS IN ('PD','OP') "
+                  "AND STS IS NOT NULL AND AMT_LC BETWEEN 1 AND 100", ["INV_HDR"], DATE_COLS)
+    assert f["filters"] == ["STS NOT LIKE 'X%'", "STS IN ('PD','OP')", "STS IS NOT NULL", "AMT_LC BETWEEN 1 AND 100"]
+    arabic = sql_facts("-- \u062a\u0639\u0644\u064a\u0642\nSELECT SUM(AMT_LC) FROM INV_HDR WHERE STS = 'PD' AND DOC_DT >= '2026-07-01'",
+                       ["INV_HDR"], DATE_COLS)
+    assert arabic["filters"] == ["STS = 'PD'"]                     # byte offsets, not character offsets
+    join = sql_facts("SELECT SUM(i.AMT_LC) FROM INV_HDR i JOIN CUST c ON c.CUST_ID = i.CUST_ID AND c.SEG = 'ENT' "
+                     "WHERE i.DOC_DT >= '2026-07-01'", ["INV_HDR", "CUST"], DATE_COLS)
+    assert join["filters"] == ["c.SEG = 'ENT'"]                    # join keys are not filters; ON conditions are
+
+
+@pytest.mark.parametrize("sql", [
+    "SELECT COALESCE(SUM(AMT_LC), 100000) FROM INV_HDR",
+    "SELECT 100 IN (SELECT SUM(AMT_LC) FROM INV_HDR)",
+    "SELECT EXISTS (SELECT SUM(AMT_LC) FROM INV_HDR)",
+    "SELECT (SELECT SUM(AMT_LC) FROM INV_HDR GROUP BY STS ORDER BY 1 DESC LIMIT 1)",
+])
+def test_no_calculation_line_for_a_shape_not_read_exactly(sql):
+    from app.sqltool import sql_facts
+    assert sql_facts(sql, ["INV_HDR"], DATE_COLS)["calculation"] is None

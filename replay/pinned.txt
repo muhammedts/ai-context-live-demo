@@ -1,0 +1,8 @@
+# Pinned recorded takes: R plays these for their question and mode (python -m app.replay pin).
+# Newer runs are kept as history and never replace a pinned take. Edit or re-pin only on purpose.
+20261214-000946-696-lost.json  # lost: What was our revenue last quarter?
+20261214-001026-017-context.json  # context: What was our revenue last quarter?
+20261214-001134-476-lost.json  # lost: How much cash did we collect last quarter?
+20261214-001230-621-context.json  # context: How much cash did we collect last quarter?
+20261214-001336-010-lost.json  # lost: How much did credit notes reduce revenue last quarter?
+20261214-001447-376-context.json  # context: How much did credit notes reduce revenue last quarter?

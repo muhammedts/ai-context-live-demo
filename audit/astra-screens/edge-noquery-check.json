@@ -1,0 +1,83 @@
+{
+  "browser": "edge",
+  "model": "SCRIPTED stand-in (tests\\fake_ollama.Scripted)",
+  "checks": {
+    "header_before_warm_up": "loaded",
+    "live_no_query": {
+      "noquery": "No workbook query: this figure was not computed from the data",
+      "noquery_box": [
+        674,
+        53
+      ],
+      "tool_label": "Ran 0 queries",
+      "recorded": false
+    },
+    "live_failed_query_only": {
+      "noquery": "No workbook query: this figure was not computed from the data",
+      "noquery_box": [
+        674,
+        53
+      ],
+      "tool_label": "Ran 1 query · 1 failed",
+      "recorded": false
+    },
+    "compare_both_no_query": [
+      {
+        "mode": "lost",
+        "empty": false,
+        "noquery": "No workbook query: this figure was not computed from the data (ran 0 queries)",
+        "facts": [
+          "none: no query ran successfully"
+        ]
+      },
+      {
+        "mode": "context",
+        "empty": false,
+        "noquery": "No workbook query: this figure was not computed from the data (1 failed query)",
+        "facts": [
+          "none: no query ran successfully"
+        ]
+      }
+    ],
+    "compare_mismatch_shown": false,
+    "overflow_compare": [],
+    "lost_card_after_failed_ask": {
+      "mode": "lost",
+      "empty": true,
+      "noquery": null,
+      "facts": []
+    },
+    "picker": [
+      "What was our revenue last quarter?"
+    ],
+    "replayed_no_query": {
+      "noquery": "No workbook query: this figure was not computed from the data",
+      "noquery_box": [
+        674,
+        53
+      ],
+      "tool_label": "Ran 0 queries",
+      "recorded": true
+    },
+    "compare_after_replay": [
+      {
+        "mode": "lost",
+        "empty": false,
+        "noquery": "No workbook query: this figure was not computed from the data (ran 0 queries)",
+        "facts": [
+          "none: no query ran successfully"
+        ]
+      },
+      {
+        "mode": "context",
+        "empty": false,
+        "noquery": "No workbook query: this figure was not computed from the data (1 failed query)",
+        "facts": [
+          "none: no query ran successfully"
+        ]
+      }
+    ],
+    "compare_mismatch_after_other_question": true
+  },
+  "problems": []
+}

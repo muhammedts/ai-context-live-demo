@@ -30,7 +30,8 @@ Credential Manager. Every change outside `live-demo\` is listed in `audit\change
   and servers alone and don't commit them unless asked.
 - **`design\` is the Claude Design reference.** Never edit it. The live page is `web\`, built from
   it: no sample data there, every number comes from the server's events (seconds: the page's own
-  stopwatch). R replays only real saved runs of the same question in the same mode.
+  stopwatch while running; once done, the server's seconds, Astra review A8). R replays only real saved runs of
+  the same question in the same mode: the pinned take in `replay\pinned.txt`, never an incomplete one.
 - Don't change system-wide settings, permissions or ACLs.
 
 ## Workflow: one step at a time
@@ -57,6 +58,7 @@ powershell -ExecutionPolicy Bypass -File tests\parent_hashes.ps1 -Mode verify   
 powershell -ExecutionPolicy Bypass -File tests\net_check.ps1               # suite + outbound connections by process
 run_demo.bat                                                              # one-click start (run_demo.bat -Stop stops it)
 powershell -ExecutionPolicy Bypass -File make_shortcuts.ps1               # Start/Stop AI Demo icons in this folder
+.\.venv\Scripts\python.exe -B -m app.replay list                           # which recorded take R plays (pin: app.replay pin)
 ```
 
 `parent_hashes.ps1 -Mode verify` compares with the **newest** `audit\baseline-YYYY-MM-DD.txt`
