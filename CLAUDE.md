@@ -49,6 +49,7 @@ Credential Manager.
 .\.venv\Scripts\python.exe -B tests\browser_check.py --browser edge       # page check with live answers (also: chrome)
 .\.venv\Scripts\python.exe -B tests\replay_check.py --browser edge        # R in the browser (app on 8766 via run_demo -AppPort 8766)
 .\.venv\Scripts\python.exe -B tests\noquery_check.py --browser edge       # no-query box, scripted model, own port
+.\.venv\Scripts\python.exe -B tests\replay_button_check.py --browser edge # Play recording button and Alt+R, own port
 .\.venv\Scripts\python.exe -B tests\rehearsal.py                          # 10 runs per question and mode -> runs\rehearsal.md
 run_demo.bat                                                              # one-click start (run_demo.bat -Stop stops it)
 powershell -ExecutionPolicy Bypass -File make_shortcuts.ps1               # Start/Stop AI Demo icons in this folder
