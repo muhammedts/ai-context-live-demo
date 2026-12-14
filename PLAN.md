@@ -293,6 +293,20 @@ Three safeguards for a live run:
 - If an answer takes more than 120 seconds, press R. The recorded run plays with its label, and Tarek says it is a recording from this laptop.
 - Keep the laptop on power and close other heavy programs. A model on battery saver runs at half speed.
 
+## Decisions of 14 December 2026 (Tarek)
+
+These are Tarek's own decisions, given in the project thread and confirmed on a decision card on 14 December 2026. They override any older line in this plan.
+
+| Topic | Decision | Tarek's words |
+| --- | --- | --- |
+| Step 2 acceptance (review item R5) | A run passes when the model's own SQL result equals the expected figure exactly and the answer states that figure and the period. Answers the model never gave are out of scope for audits; the scorer is not hardened further against constructed cases. | "no ignore codex we cannot Harden every case" |
+| Cable-out test (steps 4 and 5) | Waived. The venue has network. The rule stays that the demo makes no internet calls at run time, proven by the request logs. | "i will still have network at the demo" |
+| R with no exact match (R3b) | Show that mode's recorded questions to pick from; the replay shows its own recorded question and the "Recorded run" label. | "yes why not" |
+| Replay speed (R4a) | Recordings play at their recorded speed, not faster. | "40 sec is ok no need to double speed" |
+| "New tokens" on the page (R7) | Hidden on the page; kept in logs and reports. | "yes hide it please" |
+| Warm-up before the talk | Warm both modes' prompts (one question per mode), as `run_demo` does. | Decision card, 14 Dec |
+| Step 6 rehearsal | Tarek rehearses himself; `tests\rehearsal.py` is available but optional. | "this is 100% on me i will manage" |
+
 ## Open decisions
 
 The first choice to make, before step 0, is the setup scope: Ollama as an approved prerequisite outside the folder (recommended), or the model files kept inside `live-demo\models\`.
