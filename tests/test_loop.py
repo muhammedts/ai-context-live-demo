@@ -160,6 +160,18 @@ def test_step_limit_is_never_exceeded(demo):
     assert len(fake.requests) == 6 and events[-1]["steps"] == 6 and events[-1]["stop_reason"] == "step_limit"
 
 
+def test_a_reply_cut_at_the_output_limit_has_its_own_stop_reason(demo):
+    cut = text_reply("Revenue last quarter was", output=400)
+    cut[-1]["done_reason"] = "length"   # Ollama: the reply reached num_predict
+    events = run(demo, Scripted([tool_reply(SQL), cut]))
+    assert events[-1]["stop_reason"] == "output_limit" and events[-1]["answer"] == "Revenue last quarter was"
+
+
+def test_a_complete_reply_stops_with_answer(demo):
+    events = run(demo, Scripted([tool_reply(SQL), text_reply("done")]))
+    assert events[-1]["stop_reason"] == "answer"
+
+
 def test_refused_sql_goes_back_to_the_model(demo):
     fake = Scripted([tool_reply("DROP TABLE INV_HDR"), text_reply("ok")])
     events = run(demo, fake)

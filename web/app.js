@@ -305,9 +305,12 @@
     m.answerText.classList.toggle('answer--none', !!m.noAnswer);
     m.cursor.hidden = m.status !== 'running';
   }
+  // How a run ended, when it did not end with a complete answer (stop_reason from the server).
+  var STOP_LABELS = { output_limit: 'Cut at output limit', step_limit: 'Step limit reached' };
   function renderStats(m) {
     var parts = [];
     if (m.status === 'stopped') parts.push('Stopped');
+    if (m.status === 'done' && STOP_LABELS[m.stopReason]) parts.push(STOP_LABELS[m.stopReason]);
     if (m.tokens && m.tokens.total) {
       parts.push(fmt(m.tokens.input) + ' input', fmt(m.tokens.output) + ' output', fmt(m.tokens.total) + ' total tokens');
       if (typeof m.tokens.new === 'number') parts.push(fmt(m.tokens.new) + ' new (not from cache)');
@@ -571,6 +574,7 @@
     if (m.noAnswer) m.answer = 'The model returned no answer.';
     m.tokens = { input: ev.input, output: ev.output, total: ev.total, cached: ev.cached, new: ev.new };
     m.modelSteps = ev.steps;
+    m.stopReason = ev.stop_reason || 'answer';
     m.seconds = m.source ? m.source.seconds() : m.seconds;     // page stopwatch: click to the done event
     m.serverSeconds = ev.seconds;
     m.toolOpen = false;
