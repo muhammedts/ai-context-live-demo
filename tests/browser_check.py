@@ -291,7 +291,7 @@ def main() -> int:
         cdp.pump(3)
         report["internet_probe"] = cdp.js(
             "fetch('https://example.com/', {mode: 'no-cors'}).then(() => 'REACHED', e => 'blocked: ' + e.message)")
-        report["states"]["health"] = cdp.js("[document.getElementById('statusText').textContent, document.getElementById('modelName').textContent, document.getElementById('sampleNote').hidden]")
+        report["states"]["health"] = cdp.js("[document.getElementById('statusText').textContent, document.getElementById('modelName').textContent, document.getElementById('sampleNote') === null]")
         report["states"]["empty"] = cdp.js("[document.querySelectorAll('.chip').length, document.querySelector('.empty__hint') && document.querySelector('.empty__hint').textContent]")
         cases = json.loads((ROOT / "tests" / "question_match_cases.json").read_text(encoding="utf-8"))
         report["states"]["question_match_wrong"] = cdp.js(
@@ -299,6 +299,13 @@ def main() -> int:
             " for (const g of [c, c.apostrophes]) { for (const q of g.match) if (n(q) !== n(g.recorded)) bad.push('should match: ' + q);"
             " for (const q of g.no_match) if (n(q) === n(g.recorded)) bad.push('should not match: ' + q); } return bad; })()")
         cdp.shot(out / f"{tag}-1920x1080-empty.png")
+        # Answers: `code` and **bold** become elements; anything else, markup included, stays text.
+        report["states"]["rich_text"] = cdp.js("""(() => { const d = document.createElement('div');
+          AssistantUI.setRichText(d, 'Sum of `AMT_LC` is **9,200,000** <b>x</b> `a` ** **');
+          return d.innerHTML; })()""")
+        if report["states"]["rich_text"] != ("Sum of <code>AMT_LC</code> is <strong>9,200,000</strong> "
+                                             "&lt;b&gt;x&lt;/b&gt; <code>a</code> ** **"):
+            raise SystemExit(f"answer rendering is wrong: {report['states']['rich_text']}")
         report["overflow"]["1920 empty"] = cdp.js(OVERFLOW_JS)
 
         since = time.time()
@@ -326,7 +333,10 @@ def main() -> int:
             cdp.pump(1.5)
             ask_by_keyboard(cdp, q)
             cdp.pump(1.0)
-            report["states"]["busy"] = cdp.js("[document.getElementById('toast').hidden, document.getElementById('toastText').textContent]")
+            report["states"]["busy"] = cdp.js("[document.getElementById('toast').hidden, document.getElementById('toastText').textContent, document.getElementById('question').value]")
+            if report["states"]["busy"][2] != q:
+                raise SystemExit(f"a busy reply did not give the question back: {report['states']['busy']}")
+            cdp.js("document.getElementById('question').value = ''; 'cleared'")
             cdp.shot(out / f"{tag}-1920x1080-busy.png")
             cdp.js("window.__other.abort(); 'aborted'")
             cdp.pump(2.5)

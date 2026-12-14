@@ -47,9 +47,8 @@
     recorded: []                           // real saved runs R may replay: [{ mode, question, events }] (step 5)
   };
   /* ======================================================================
-   * 2. PLAYER. Replays events on timers. clock "real": the page's own
-   *    stopwatch is the time shown. clock "recorded": the run's recorded
-   *    time is shown.
+   * 2. PLAYER. Replays a recorded run's events on timers; the time shown is
+   *    the run's recorded time.
    * ==================================================================== */
   function play(events, opts) {
     var speed = opts.speed || 1;
@@ -58,16 +57,12 @@
     function real() { return (performance.now() - t0) / 1000; }
     var timers = events.map(function (item) {
       return setTimeout(function () {
-        var ev = item.ev;
-        if (opts.clock === 'real' && typeof ev.seconds === 'number' && ev.type !== 'step') {
-          ev = Object.assign({}, ev, { seconds: real() });
-        }
-        opts.emit(ev);
+        opts.emit(item.ev);
       }, (item.at / speed) * 1000);
     });
     return {
       cancel: function () { timers.forEach(clearTimeout); },
-      seconds: function () { return opts.clock === 'recorded' ? Math.min(real() * speed, end) : real(); }
+      seconds: function () { return Math.min(real() * speed, end); }
     };
   }
 
@@ -300,8 +295,19 @@
     });
     return best;
   }
+  // The model writes a little Markdown: `code` and **bold**. Shown as such, built from text nodes only
+  // (never innerHTML), so nothing in an answer can become markup.
+  function setRichText(node, text) {
+    node.textContent = '';
+    String(text).split(/(`[^`\n]+`|\*\*[^*\s][^*\n]*\*\*)/).forEach(function (part) {
+      if (!part) return;
+      if (part.length > 2 && part[0] === '`' && part[part.length - 1] === '`') node.appendChild(el('code', null, part.slice(1, -1)));
+      else if (part.length > 4 && part.slice(0, 2) === '**' && part.slice(-2) === '**') node.appendChild(el('strong', null, part.slice(2, -2)));
+      else node.appendChild(document.createTextNode(part));
+    });
+  }
   function renderAnswer(m) {
-    m.answerText.textContent = currentText(m);
+    setRichText(m.answerText, currentText(m));
     m.answerText.classList.toggle('answer--none', !!m.noAnswer);
     m.cursor.hidden = m.status !== 'running';
   }
@@ -404,7 +410,6 @@
     clearTimeout(state.toastTimer);
     if (!sticky) state.toastTimer = setTimeout(function () { ui.toast.hidden = true; }, 2600);
   }
-  function syncSample() { ui.sampleNote.hidden = true; }   // live page: never sample data
   function setTheme(name) {
     document.documentElement.dataset.theme = name;
     ui.themeBtn.setAttribute('aria-label', name === 'dark' ? 'Switch to light theme' : 'Switch to dark theme');
@@ -431,7 +436,8 @@
         return;
       }
       card.appendChild(el('div', 'card__question', r.question));
-      var ans = el('div', 'card__answer', r.answer);
+      var ans = el('div', 'card__answer');
+      setRichText(ans, r.answer);
       var more = el('button', 'card__more');
       more.type = 'button';
       function sync() {
@@ -548,7 +554,11 @@
         finish(m, ev);
         return;
       case 'error':
-        if (ev.code === 'busy') { endRun(m); m.status = 'replaced'; removeMessage(m); toast('An answer is still running'); return; }
+        if (ev.code === 'busy') {
+          endRun(m); m.status = 'replaced'; removeMessage(m); toast('An answer is still running');
+          if (!ui.question.value) { ui.question.value = m.question; autoGrow(); }   // the typed question is not lost
+          return;
+        }
         if (ev.code === 'cancelled') { markStopped(m); return; }
         endRun(m);
         if (ev.code === 'ollama_down' || ev.code === 'model_missing') refreshHealth();
@@ -602,7 +612,7 @@
 
   // A recorded run (step 5): its saved real events replayed at the recorded speed.
   function startRecorded(m, events) {
-    return play(events, { speed: DEMO.config.replaySpeed, clock: 'recorded', emit: function (ev) { handleEvent(m, ev); } });
+    return play(events, { speed: DEMO.config.replaySpeed, emit: function (ev) { handleEvent(m, ev); } });
   }
 
   // A live run: POST /ask and read the server-sent events. Returns { cancel, seconds }:
@@ -794,7 +804,7 @@
   function init() {
     ['top', 'recordedBadge', 'modeSwitch', 'status', 'statusText', 'compareBtn', 'dataBtn', 'themeBtn', 'scroll', 'thread',
       'empty', 'toast', 'toastText', 'composer', 'composerBox', 'question', 'sendBtn', 'stopBtn', 'modelName',
-      'sampleNote', 'compare', 'compareClose', 'cards', 'dataOverlay', 'dataDialog', 'dataFile', 'dataClose', 'sheetTabs',
+      'compare', 'compareClose', 'cards', 'dataOverlay', 'dataDialog', 'dataFile', 'dataClose', 'sheetTabs',
       'sheetPanel', 'sheetFoot', 'live', 'playRecordedBtn'].forEach(function (id) { ui[id] = $(id); });
     ui.banner = $('timeoutBanner');
     ui.bannerReplay = $('bannerReplay');
@@ -804,7 +814,6 @@
     if (Number(params.get('cutoff')) > 0) DEMO.config.cutoffSeconds = Number(params.get('cutoff'));
 
     ui.modelName.textContent = 'Local model';
-    syncSample();
     setHealth(DEMO.health);
     setMode(params.get('mode') === 'context' ? 'context' : 'lost');
     refreshHealth();
@@ -850,6 +859,7 @@
     DEMO: DEMO,
     state: state,
     normQuestion: normQuestion,
+    setRichText: setRichText,
     setRecorded: function (list) { DEMO.recorded = list || []; },   // [{ mode, question, events }] from real saved runs only
     playRecorded: playRecorded
   };
