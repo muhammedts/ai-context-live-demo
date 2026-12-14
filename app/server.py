@@ -660,7 +660,15 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--ollama-host", help="loopback Ollama address (default: config.yaml ollama_host)")
     ap.add_argument("--replay-dir", help="folder of the recorded runs (default: replay\\; tests use another)")
     ap.add_argument("--replay-only", metavar="REASON", help="live answers off (recorded runs only), with the reason shown")
+    ap.add_argument("--print-config", action="store_true",
+                    help="print the settings run_demo needs (model, ports, cutoff) as JSON and exit")
     a = ap.parse_args([] if argv is None else argv)
+    if a.print_config:   # C3: run_demo reads config.yaml through the app's own loader, never by regex
+        cfg = load_config()
+        host = urlsplit(require_loopback(cfg["ollama_host"]))
+        print(json.dumps({"model": cfg["model"], "ollama_port": host.port or 11434, "port": int(cfg["port"]),
+                          "cutoff_seconds": cfg["stage_cutoff_seconds"]}))
+        return
     if a.ollama_host:
         STATE.cfg_overrides["ollama_host"] = require_loopback(a.ollama_host)
     if a.port:

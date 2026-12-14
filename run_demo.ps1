@@ -34,6 +34,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $Root = Split-Path -Parent $MyInvocation.MyCommand.Path
+Set-Location -LiteralPath $Root   # python -m app.* resolves the app package from here
 $Runs = Join-Path $Root 'runs'
 New-Item -ItemType Directory -Force $Runs | Out-Null
 $StateFile = Join-Path $Runs 'run_demo-state.json'
@@ -51,15 +52,14 @@ function Stop-WithError([string]$text) {
     exit 1
 }
 
-# ---- settings from config.yaml (the same file the app reads)
-$cfgText = Get-Content (Join-Path $Root 'config.yaml') -Raw
-if ($OllamaPort -eq 0) {
-    if ($cfgText -match '(?m)^ollama_host:\s*http://127\.0\.0\.1:(\d+)') { $OllamaPort = [int]$Matches[1] } else { $OllamaPort = 11434 }
-}
-if ($AppPort -eq 0) {
-    if ($cfgText -match '(?m)^port:\s*(\d+)') { $AppPort = [int]$Matches[1] } else { $AppPort = 8765 }
-}
-$Model = if ($cfgText -match '(?m)^model:\s*(\S+)') { $Matches[1] } else { 'qwen3.5:4b' }
+# ---- settings from config.yaml, read by the app's own loader (python -m app.server --print-config)
+$Python = Join-Path $Root '.venv\Scripts\python.exe'
+$cfgJson = & $Python -B -m app.server --print-config
+if ($LASTEXITCODE -ne 0 -or -not $cfgJson) { Stop-WithError 'config.yaml could not be read (python -m app.server --print-config failed).' }
+$Cfg = $cfgJson | ConvertFrom-Json
+if ($OllamaPort -eq 0) { $OllamaPort = [int]$Cfg.ollama_port }
+if ($AppPort -eq 0) { $AppPort = [int]$Cfg.port }
+$Model = [string]$Cfg.model
 $OllamaUrl = "http://127.0.0.1:$OllamaPort"
 $AppUrl = "http://127.0.0.1:$AppPort"
 
@@ -126,7 +126,6 @@ function Get-CloudLine([string]$log) {
     return $null
 }
 
-$Python = Join-Path $Root '.venv\Scripts\python.exe'
 $OllamaExe = Join-Path $env:LOCALAPPDATA 'Programs\Ollama\ollama.exe'
 if (-not (Test-Path $OllamaExe)) {
     $cmd = Get-Command ollama.exe -ErrorAction SilentlyContinue
