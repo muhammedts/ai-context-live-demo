@@ -28,8 +28,8 @@ def chunk(content: str = "", tool_calls=None, done: bool = False, **extra) -> di
     return d
 
 
-def final(prompt: int, output: int, cached: int | None = None) -> dict:
-    extra = {"done_reason": "stop", "prompt_eval_count": prompt, "eval_count": output, "total_duration": 1}
+def final(prompt: int, output: int, cached: int | None = None, done_reason: str = "stop") -> dict:
+    extra = {"done_reason": done_reason, "prompt_eval_count": prompt, "eval_count": output, "total_duration": 1}
     if cached is not None:
         extra["prompt_eval_cached_count"] = cached
     return chunk(done=True, **extra)

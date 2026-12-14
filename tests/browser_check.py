@@ -161,7 +161,7 @@ OVERFLOW_JS = r"""
   if (document.documentElement.scrollWidth > W + 1) out.push(`page is ${document.documentElement.scrollWidth}px wide`);
   if (document.documentElement.scrollHeight > H + 1) out.push(`page is ${document.documentElement.scrollHeight}px tall`);
   // scroll areas (their content may extend past their own box) and text that is clamped on purpose
-  const inner = '.chat__scroll, .sheet__body, .table-wrap, .compare__cards, .compare, .tool__list, .card__answer, .sql, pre';
+  const inner = '.tabs, .chat__scroll, .sheet__body, .table-wrap, .compare__cards, .compare, .tool__list, .card__answer, .sql, pre';
   for (const e of document.querySelectorAll('body *')) {
     if (!e.offsetParent && getComputedStyle(e).position !== 'fixed') continue;
     const r = e.getBoundingClientRect();
@@ -224,6 +224,27 @@ def wait_done(cdp: Cdp, limit: float = 400, at30=None) -> float:
         if idle(cdp):
             return time.time() - t0
     raise TimeoutError(f"no final event after {limit} s")
+
+
+def stop_browser(proc: subprocess.Popen, profile: Path) -> None:
+    """Stop the browser this check started and every process it spawned. Stopping only the main
+    process leaves Edge's child processes holding the profile and the debugging port, and the next
+    check would then talk to that old browser."""
+    if sys.platform == "win32":
+        subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"], capture_output=True)
+        # the browser may hand over to a new process; also stop whatever still runs on this test profile
+        subprocess.run(["powershell", "-NoProfile", "-Command",
+                        "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -and "
+                        "$_.CommandLine.Contains($env:RC_TEST_PROFILE) } | "
+                        "ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"],
+                       capture_output=True, env={**os.environ, "RC_TEST_PROFILE": str(profile)})
+    else:
+        proc.terminate()
+    try:
+        proc.wait(10)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+    time.sleep(1)
 
 
 def main() -> int:
@@ -350,6 +371,13 @@ def main() -> int:
         cdp.js("document.getElementById('dataBtn').click()")
         cdp.pump(1.0)
         report["states"]["data_view"] = cdp.js("[document.getElementById('dataFile').textContent, document.querySelectorAll('#sheetTabs .tab').length, document.getElementById('sheetFoot').textContent]")
+        # Many sheets (the data estate): the tab strip scrolls sideways, and the page itself does not.
+        report["states"]["sheet_tabs"] = cdp.js("""(() => { const t = document.getElementById('sheetTabs'), cs = getComputedStyle(t);
+          return {first: [...t.querySelectorAll('.tab')].slice(0, 4).map(x => x.textContent.trim()), overflow_x: cs.overflowX,
+                  scrolls: t.scrollWidth > t.clientWidth, page_wider: document.documentElement.scrollWidth > innerWidth}; })()""")
+        st = report["states"]["sheet_tabs"]
+        if st["overflow_x"] not in ("auto", "scroll") or st["page_wider"]:
+            raise SystemExit(f"sheet tabs do not scroll inside their strip: {st}")
         cdp.shot(out / f"{tag}-1920x1080-data.png")
         report["overflow"]["1920 data"] = cdp.js(OVERFLOW_JS)
         cdp.key("Escape", "Escape", 27)
@@ -381,19 +409,7 @@ def main() -> int:
             elif m == "Log.entryAdded" and p["entry"]["level"] in ("error", "warning"):
                 report["console"].append(f"log {p['entry']['level']}: {p['entry'].get('text', '')[:200]} {p['entry'].get('url', '')}")
     finally:
-        # stop the browser and every child process it started (they hold the profile open)
-        subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"], capture_output=True)
-        # the browser may hand over to a new process; also stop whatever still runs on this test profile
-        subprocess.run(["powershell", "-NoProfile", "-Command",
-                        "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -and "
-                        "$_.CommandLine.Contains($env:RC_TEST_PROFILE) } | "
-                        "ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"],
-                       capture_output=True, env={**os.environ, "RC_TEST_PROFILE": str(profile)})
-        try:
-            proc.wait(10)
-        except subprocess.TimeoutExpired:
-            proc.kill()
-        time.sleep(1)
+        stop_browser(proc, profile)
         shutil.rmtree(profile, ignore_errors=True)
 
     probe = "GET https://example.com/"  # the check's own deliberate internet probe, not a page request

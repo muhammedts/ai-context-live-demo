@@ -122,6 +122,8 @@ The sample workbook reproduces slide 12, so the live numbers match the deck.
 
 Decision (13 December 2026, Tarek, decision card "Realistic data estate"): make the gap between the modes obvious with a realistic data estate, but "make sure this is not taking forever in the demo". The extra tables are built from their own random stream, so the four certified tables and their sums are byte-for-byte unchanged. Mode 1 gets every data table (names, columns, types, three sample rows each). Mode 2's semantic layer documents the certified tables and names the rest in that one line. Both modes can query every table.
 
+Decision (14 December 2026, Tarek, decision card "Warm both modes' prompts before the talk, or only the model?"): warm both. `run_demo` keeps warming the model and both modes' prompts before the talk, so warm answers take about 35 to 40 s in either mode. The gap shows in tokens (about 8,000 against 3,000 on cash and credit notes) and in wrong against right answers, not in seconds. Measured in `audit\estate-measurement.md`.
+
 The column names are short codes on purpose, as in a real billing system. That is the missing context, not a trick.
 
 The demo date is fixed in `config.yaml` (15 October 2026), so "last quarter" always means July to September 2026. Both tabs get this date.

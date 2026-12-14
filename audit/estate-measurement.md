@@ -87,4 +87,4 @@ but the Data only prompt not yet cached took 81–159 s for its first question.
 - **Time:** warm, Data only is slower on cash (47 vs 26 s) and credit notes (38 vs 27 s), but faster
   on revenue (18 vs 38 s) because it invents the answer without querying. A clear time gap on every
   question would mean not warming the Data only prompt (each first question 80–160 s, sometimes over
-  the cutoff). That is Tarek's call. Until he decides, run_demo keeps warming both prompts.
+  the cutoff). Tarek decided on 14 December 2026 to keep warming both prompts (PLAN.md).

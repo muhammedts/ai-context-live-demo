@@ -289,6 +289,9 @@ class Demo:
                         answer = content.strip()
                         if last and tool_calls:
                             stop_reason = "step_limit"
+                        elif final.get("done_reason") == "length":
+                            # Ollama stopped the reply at num_predict: a cut answer, never a normal one
+                            stop_reason = "output_limit"
                         break
                     messages.append({"role": "assistant", "content": content, "tool_calls": tool_calls})
                     for call in tool_calls:
