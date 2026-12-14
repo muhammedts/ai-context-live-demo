@@ -55,6 +55,9 @@
       <button type="button" class="btn" id="dataBtn" aria-haspopup="dialog">
         <svg class="icon" aria-hidden="true"><use href="#i-table"></use></svg>Data
       </button>
+      <button type="button" class="btn" id="promptBtn" aria-haspopup="dialog">
+        <svg class="icon" aria-hidden="true"><use href="#i-table"></use></svg>Prompt
+      </button>
       <button type="button" class="btn btn--icon" id="themeBtn" aria-label="Switch to dark theme">
         <svg class="icon" aria-hidden="true"><use href="#i-theme"></use></svg>
       </button>
@@ -127,6 +130,20 @@
       <div class="tabs" role="tablist" aria-label="Sheets" id="sheetTabs"></div>
       <div class="sheet__body" id="sheetPanel" role="tabpanel" tabindex="0"></div>
       <p class="sheet__foot" id="sheetFoot"></p>
+    </section>
+  </div>
+
+  <div class="overlay" id="promptOverlay" hidden>
+    <section class="sheet" role="dialog" aria-modal="true" aria-labelledby="promptTitle" id="promptDialog">
+      <div class="sheet__head">
+        <h2 id="promptTitle">What the model receives</h2>
+        <span class="tag">Exact system prompts</span>
+        <span class="sheet__file">Same question, tool, settings and step limit in both</span>
+        <button type="button" class="btn btn--icon" id="promptClose" aria-label="Close prompt view">
+          <svg class="icon" aria-hidden="true"><use href="#i-x"></use></svg>
+        </button>
+      </div>
+      <div class="prompts" id="promptPanel"></div>
     </section>
   </div>
 

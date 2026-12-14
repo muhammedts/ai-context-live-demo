@@ -125,6 +125,12 @@ def main() -> int:
         rep["checks"]["recorded_known"] = cdp.js(
             "AssistantUI.DEMO.recorded.map(r => [r.mode, r.question, r.saved_at, r.summary.seconds])")
 
+        # R4c: every verified recording is in the page's memory once it has loaded
+        wait_until(cdp, "AssistantUI.DEMO.recorded.length > 0 && AssistantUI.DEMO.recorded.every(r => r.events)", 15)
+        rep["checks"]["recordings_in_memory"] = cdp.js("AssistantUI.DEMO.recorded.filter(r => r.events).length")
+        RECORDED_FETCHES = "performance.getEntriesByType('resource').filter(e => /\\/recorded\\/./.test(e.name)).length"
+        fetches_before_r = cdp.js(RECORDED_FETCHES)
+
         # 1 + 2: live question in mode 1, the banner offers R, R cancels the live run and plays the recording
         press(cdp, "1")
         since = time.time()
@@ -139,6 +145,9 @@ def main() -> int:
         t_replay = time.time()
         cdp.pump(1.0)
         rep["checks"]["replay_started"] = cdp.js(LAST_MSG_JS)
+        rep["checks"]["recorded_fetches_by_r"] = cdp.js(RECORDED_FETCHES) - fetches_before_r
+        if rep["checks"]["recorded_fetches_by_r"] != 0:
+            raise SystemExit("R fetched the recording instead of playing it from memory")
         cdp.pump(3.0)
         log = newest_log("lost", since)
         rep["checks"]["live_run_log_end"] = log[-1]["kind"] if log else None

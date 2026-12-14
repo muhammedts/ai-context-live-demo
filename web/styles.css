@@ -373,6 +373,13 @@ kbd {
 }
 .tab[aria-selected="true"] { color: var(--accent-text); box-shadow: inset 0 -3px 0 var(--accent-text); }
 .tab__kind { padding: 1px 8px; border-radius: 6px; background: var(--accent-tint); color: var(--accent-text); font-family: var(--sans); font-size: 0.72em; }
+.prompts { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 16px; padding: 0 24px 20px; }
+.prompts__col { min-height: 0; display: flex; flex-direction: column; gap: 8px; }
+.prompts__meta { color: var(--muted); font-size: var(--fs-small); }
+.prompts pre {
+  flex: 1 1 auto; min-height: 0; overflow: auto; margin: 0; padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px;
+  font-family: var(--mono); font-size: clamp(12px, 0.78vw, 15px); line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere;
+}
 .sheet__body { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 0 24px; }
 .sheet__body:focus-visible { outline-offset: -3px; }
 .sheet__foot { flex: none; padding: 12px 24px; border-top: 1px solid var(--border); color: var(--muted); font-size: var(--fs-small); }
