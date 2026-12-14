@@ -310,6 +310,17 @@ def main() -> int:
             cdp.pump(2)
             report["states"]["stop"] = cdp.js("(() => { const m = AssistantUI.state.messages.slice(-1)[0]; return [m.status, m.stats.textContent, AssistantUI.state.running === null]; })()")
             cdp.shot(out / f"{tag}-1920x1080-stopped.png")
+            # Arrow Up in the empty box brings back the last question; in a box with text it does nothing.
+            cdp.js("document.getElementById('question').value = ''; document.getElementById('question').focus()")
+            cdp.key("ArrowUp", "ArrowUp", 38)
+            recalled = cdp.js("document.getElementById('question').value")
+            cdp.call("Input.insertText", text=" more")
+            cdp.key("ArrowUp", "ArrowUp", 38)
+            kept = cdp.js("document.getElementById('question').value")
+            report["states"]["arrow_up"] = [recalled, kept]
+            if recalled != QUESTIONS[0] or kept != QUESTIONS[0] + " more":
+                raise SystemExit(f"Arrow Up recall is wrong: {report['states']['arrow_up']}")
+            cdp.js("document.getElementById('question').value = ''; 'cleared'")
             # Busy: another client holds the server (a real POST /ask), then the page asks.
             cdp.js("window.__other = new AbortController(); fetch('/ask', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({question: 'What was our revenue last quarter?', mode: 'context'}), signal: window.__other.signal}).catch(() => {}); 'sent'")
             cdp.pump(1.5)

@@ -676,6 +676,7 @@
     state.pinned = true;
     var m = createRun(question, mode, false);
     state.running = m;
+    state.lastAsked = question;              // Arrow Up in an empty box brings it back (same words, other mode)
     ui.question.value = '';
     autoGrow();
     setComposer();
@@ -827,6 +828,12 @@
     ui.composer.addEventListener('submit', function (e) { e.preventDefault(); ask(ui.question.value); });
     ui.question.addEventListener('keydown', function (e) {
       if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); ask(ui.question.value); }
+      else if (e.key === 'ArrowUp' && !ui.question.value && state.lastAsked) {
+        e.preventDefault();
+        ui.question.value = state.lastAsked;
+        autoGrow();
+        ui.question.setSelectionRange(ui.question.value.length, ui.question.value.length);
+      }
     });
     ui.question.addEventListener('input', autoGrow);
     ui.scroll.addEventListener('scroll', function () {
