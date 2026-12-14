@@ -317,9 +317,9 @@
     var parts = [];
     if (m.status === 'stopped') parts.push('Stopped');
     if (m.status === 'done' && STOP_LABELS[m.stopReason]) parts.push(STOP_LABELS[m.stopReason]);
+    // New tokens (not served from the prompt cache) stay in the logs and reports, not on screen (R7).
     if (m.tokens && m.tokens.total) {
       parts.push(fmt(m.tokens.input) + ' input', fmt(m.tokens.output) + ' output', fmt(m.tokens.total) + ' total tokens');
-      if (typeof m.tokens.new === 'number') parts.push(fmt(m.tokens.new) + ' new (not from cache)');
     }
     if (m.modelSteps) parts.push(m.modelSteps + (m.modelSteps === 1 ? ' step' : ' steps'));
     parts.push(m.seconds.toFixed(1) + ' s');
@@ -451,7 +451,6 @@
       card.appendChild(ans); card.appendChild(more);
       var nums = el('div', 'card__nums');
       var blocks = [[fmt(r.total), 'total tokens']];
-      if (r.newTokens !== null && r.newTokens !== undefined) blocks.push([fmt(r.newTokens), 'new tokens']);
       blocks.push([String(r.steps), r.steps === 1 ? 'step' : 'steps'], [r.seconds.toFixed(1), 'seconds']);
       blocks.forEach(function (p) {
         var b = el('div', 'num-block');
@@ -590,7 +589,7 @@
     m.toolOpen = false;
     endRun(m);
     if (ui.status.dataset.state !== 'ready') refreshHealth();   // an answer arrived: ask the server again
-    state.last[m.mode] = { question: m.question, answer: m.answer, total: ev.total || 0, newTokens: (typeof ev.new === 'number' ? ev.new : null), steps: ev.steps || 0, seconds: m.seconds, recorded: m.recorded };
+    state.last[m.mode] = { question: m.question, answer: m.answer, total: ev.total || 0, steps: ev.steps || 0, seconds: m.seconds, recorded: m.recorded };
     renderRun(m);
     if (!ui.compare.hidden) renderCompare();
     announce('Answer ready');
@@ -684,6 +683,7 @@
     if (state.running) { toast('An answer is still running'); return; }
     var mode = (opts && opts.mode) || state.mode;
     state.pinned = true;
+    hidePicker();
     var m = createRun(question, mode, false);
     state.running = m;
     state.lastAsked = question;              // Arrow Up in an empty box brings it back (same words, other mode)
@@ -736,9 +736,46 @@
     var target = recordedTarget();
     if (!target) return;
     var rec = findRecorded(target.mode, target.question);
-    if (!rec) { toast('No recorded run for this question'); return; }
-    if (target.kind === 'run') { endRun(target); target.status = 'replaced'; }
-    removeMessage(target);
+    if (!rec) { showPicker(target.mode); return; }
+    startReplay(target, rec);
+  }
+
+  // No recorded run for the typed question: list this mode's recorded questions to click (R3b, Tarek
+  // 14 Dec 2026). The chosen replay shows its own recorded question, never the typed one.
+  function showPicker(mode) {
+    var seen = {}, recs = (DEMO.recorded || []).filter(function (r) {
+      var k = normQuestion(r.question);
+      if (r.mode !== mode || seen[k]) return false;
+      seen[k] = true;
+      return true;
+    });
+    if (!recs.length) { toast('No recorded run for this question'); return; }
+    ui.toast.hidden = true;
+    ui.picker.textContent = '';
+    ui.picker.appendChild(el('div', 'picker__title', 'No recorded run for this question. Recorded in ' + modeLabel(mode) + ':'));
+    recs.forEach(function (rec) {
+      var b = el('button', 'picker__item', rec.question);
+      b.type = 'button';
+      b.addEventListener('click', function () {
+        hidePicker();
+        var t = recordedTarget();
+        if (state.running && !t) return;                 // a recorded run is already playing
+        startReplay(t, rec);
+      });
+      ui.picker.appendChild(b);
+    });
+    ui.picker.hidden = false;
+    announce('No recorded run for this question. Pick a recorded question.');
+    ui.picker.querySelector('button').focus();
+  }
+  function hidePicker() { ui.picker.hidden = true; ui.picker.textContent = ''; }
+
+  function startReplay(target, rec) {
+    hidePicker();
+    if (target) {
+      if (target.kind === 'run') { endRun(target); target.status = 'replaced'; }
+      removeMessage(target);
+    }
     state.pinned = true;
     var m = createRun(rec.question, rec.mode, true);
     state.running = m;
@@ -760,7 +797,8 @@
   function onKey(e) {
     var dataOpen = !ui.dataOverlay.hidden;
     if (e.key === 'Escape') {
-      if (dataOpen) { setData(false); e.preventDefault(); }
+      if (!ui.picker.hidden) { hidePicker(); e.preventDefault(); }
+      else if (dataOpen) { setData(false); e.preventDefault(); }
       else if (!ui.compare.hidden) { setCompare(false); e.preventDefault(); }
       return;
     }
@@ -804,7 +842,7 @@
   function init() {
     ['top', 'recordedBadge', 'modeSwitch', 'status', 'statusText', 'compareBtn', 'dataBtn', 'themeBtn', 'scroll', 'thread',
       'empty', 'toast', 'toastText', 'composer', 'composerBox', 'question', 'sendBtn', 'stopBtn', 'modelName',
-      'compare', 'compareClose', 'cards', 'dataOverlay', 'dataDialog', 'dataFile', 'dataClose', 'sheetTabs',
+      'picker', 'compare', 'compareClose', 'cards', 'dataOverlay', 'dataDialog', 'dataFile', 'dataClose', 'sheetTabs',
       'sheetPanel', 'sheetFoot', 'live', 'playRecordedBtn'].forEach(function (id) { ui[id] = $(id); });
     ui.banner = $('timeoutBanner');
     ui.bannerReplay = $('bannerReplay');

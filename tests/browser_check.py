@@ -384,6 +384,10 @@ def main() -> int:
         cdp.pump(0.6)
         cdp.shot(out / f"{tag}-1920x1080-compare.png")
         report["overflow"]["1920 compare"] = cdp.js(OVERFLOW_JS)
+        # New tokens stay in logs and reports, never on screen (Tarek, 14 Dec 2026, review item R7).
+        report["states"]["new_tokens_on_screen"] = cdp.js("/\\bnew (tokens|\\(not from cache\\))/i.test(document.body.innerText)")
+        if report["states"]["new_tokens_on_screen"]:
+            raise SystemExit("the page shows new tokens")
         cdp.js("document.getElementById('dataBtn').click()")
         cdp.pump(1.0)
         report["states"]["data_view"] = cdp.js("[document.getElementById('dataFile').textContent, document.querySelectorAll('#sheetTabs .tab').length, document.getElementById('sheetFoot').textContent]")
