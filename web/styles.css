@@ -294,6 +294,19 @@ kbd {
   font-weight: 600; white-space: nowrap; box-shadow: 0 8px 24px rgba(16, 24, 40, 0.22);
 }
 
+/* ---------- Recorded-question picker (R with no match) ---------- */
+.picker {
+  position: absolute; z-index: 4; left: 50%; top: 14px; transform: translateX(-50%);
+  display: flex; flex-direction: column; gap: 8px; padding: 14px 16px; max-width: min(760px, 92vw);
+  border-radius: 12px; background: var(--toast-bg); color: var(--toast-text); box-shadow: 0 8px 24px rgba(16, 24, 40, 0.22);
+}
+.picker__title { font-weight: 600; }
+.picker__item {
+  text-align: left; padding: 10px 14px; border-radius: 8px; border: 1px solid currentColor;
+  background: transparent; color: inherit; font: inherit; cursor: pointer;
+}
+.picker__item:hover, .picker__item:focus-visible { background: rgba(255, 255, 255, 0.14); }
+
 /* ---------- Composer ---------- */
 .composer { position: relative; flex: none; padding: 6px var(--pad) 14px; }
 .composer > .col { display: flex; flex-direction: column; gap: 10px; }
