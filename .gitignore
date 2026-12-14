@@ -31,3 +31,16 @@ runs/
 
 # Double-click shortcuts hold absolute paths: recreate them with make_shortcuts.ps1
 *.lnk
+
+# Recorded runs: only the pinned takes (replay\pinned.txt) are in Git. Newer runs stay on the laptop as
+# history. After re-pinning, add the new pinned files with: git add -f replay\<file>.json
+replay/*.json
+!replay/20261214-000946-696-lost.json
+!replay/20261214-001026-017-context.json
+!replay/20261214-001134-476-lost.json
+!replay/20261214-001230-621-context.json
+!replay/20261214-001336-010-lost.json
+!replay/20261214-001447-376-context.json
+
+# Old local files moved aside during the 14 Dec 2026 clean-up (run logs, unpinned runs)
+_archive-*/

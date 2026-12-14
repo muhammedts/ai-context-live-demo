@@ -252,7 +252,7 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--browser", choices=sorted(BROWSERS), required=True)
     ap.add_argument("--app", default=APP, help="the app's loopback address (default %(default)s)")
-    ap.add_argument("--out", default=str(ROOT / "audit" / "step-4-screens"))
+    ap.add_argument("--out", default=str(ROOT / "runs" / "checks" / "browser"))
     ap.add_argument("--no-ask", action="store_true", help="layout and requests only, no model runs")
     ap.add_argument("--cutoff", type=int, default=20, help="timeout banner after this many seconds (page ?cutoff=)")
     a = ap.parse_args()

@@ -2,10 +2,10 @@
 each, alternating which mode goes first, on a model warmed the way run_demo warms it.
 
     .venv\\Scripts\\python.exe -B tests\\rehearsal.py                  # 10 runs per question and mode
-    .venv\\Scripts\\python.exe -B tests\\rehearsal.py --runs 3 --out audit\\rehearsal-short.md
+    .venv\\Scripts\\python.exe -B tests\\rehearsal.py --runs 3 --out runs\\rehearsal-short.md
     (--ollama-host http://127.0.0.1:11435 uses the demo's own Ollama that run_demo starts)
 
-Writes audit\\rehearsal.md: one row per run the moment it ends (answer as given, scorer verdict,
+Writes runs\\rehearsal.md: one row per run the moment it ends (answer as given, scorer verdict,
 steps, input, output, cached and total tokens, cached tokens per step, seconds, how it ended), then
 per question and mode the number of passes and the median and worst case of tokens, steps and
 seconds. Nothing is retried or left out: an error is a row like any other and counts as a fail.
@@ -143,7 +143,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--ollama-host", help="default: the Ollama run_demo started (runs\\run_demo-state.json), "
                                          "else config.yaml ollama_host")
     p.add_argument("--no-warm", action="store_true", help="skip the warm-up (run_demo already warmed this Ollama)")
-    p.add_argument("--out", default=str(ROOT / "audit" / "rehearsal.md"))
+    p.add_argument("--out", default=str(ROOT / "runs" / "rehearsal.md"))
     a = p.parse_args(argv)
     sys.stdout.reconfigure(encoding="utf-8")
     cfg = load_config()
@@ -157,6 +157,7 @@ def main(argv: list[str] | None = None) -> int:
         raise SystemExit(f"no scorer for: {missing}")
     cutoff = float(cfg["stage_cutoff_seconds"])
     out = Path(a.out)
+    out.parent.mkdir(parents=True, exist_ok=True)
 
     warm_lines = []
     if not a.no_warm:

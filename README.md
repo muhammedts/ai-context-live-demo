@@ -107,7 +107,7 @@ All figures in the workbook are illustrative; they describe no real company.
 | Header stays on "Model loading" for more than 5 minutes | Read the console window; the warm-up prints each mode's time. Press R meanwhile |
 | "Replay N of 6" in the header, or the console's "N of 6 recordings on the server" with N below 6 | The workbook, model, settings or prompt changed since the recording, or the page could not download them. Reload the page first. To re-record: ask each config question once in each mode with live answers ready, check the answers, then pin them: `.\.venv\Scripts\python.exe -B -m app.replay pin` |
 | "Replay: refresh failed" | The browser still holds all 6 recordings from before; R works. The app stopped answering a refresh |
-| First live answer much slower than the rest | The model was cold or the question was not the warmed one. Only the first question of `config.yaml` is pre-warmed per mode (`audit\cache-probe.md`) |
+| First live answer much slower than the rest | The model was cold or the question was not the warmed one. Only the first question of `config.yaml` is pre-warmed per mode |
 | The page shows "settings not loaded … retrying" | The app is not answering; check its window or start again |
 | Anything else | `runs\run_demo-<time>.txt` has every step with its time; `runs\app-*.log` and `runs\ollama-demo-*.log` have the details |
 
@@ -115,7 +115,7 @@ All figures in the workbook are illustrative; they describe no real company.
 
 - **Command:** `.\.venv\Scripts\python.exe -B tests\rehearsal.py` runs each mode 10 times, warm, on the Ollama
   that Start AI Demo started (it prints which; `--ollama-host` overrides).
-- **Report:** tokens, cached tokens, steps, seconds and pass/fail go to `audit\rehearsal.md`. A pass needs a
+- **Report:** tokens, cached tokens, steps, seconds and pass/fail go to `runs\rehearsal.md`. A pass needs a
   complete answer: a reply cut at the output or step limit fails, even with the right figure.
 - **Time:** about 45 minutes.
 - **Before you start:** Live answers must be ready.
@@ -147,19 +147,12 @@ Safeguards: start 10 minutes early and ask once in each mode (warm model); if an
 more than **120 seconds**, press R to play a recorded real run, clearly labelled (step 5); keep
 the laptop on power.
 
-## Status
+## Build history
 
-Claude Code builds each step; Codex audits it independently (see "How this was built").
-
-| Step | What | Built | Audit | Commit | Report |
-| --- | --- | --- | --- | --- | --- |
-| 0 | Setup and speed test | yes | PASS (re-audit) | [dca99a5](https://github.com/muhammedts/ai-context-live-demo/commit/dca99a5) | [step-0-reaudit.md](audit/step-0-reaudit.md) |
-| 1 | Workbook and loader | yes | PASS (re-audit 3) | [0a7bfa7](https://github.com/muhammedts/ai-context-live-demo/commit/0a7bfa7) | [step-1-reaudit-3.md](audit/step-1-reaudit-3.md) |
-| 2 | Question loop, SQL boundary, token totals | yes | FAIL (scorers, re-audit 2 at 5347a91), fixed, waiting for re-audit | [c92c7f6](https://github.com/muhammedts/ai-context-live-demo/commit/c92c7f6) + fixes | [step-2-5-reaudit-2.md](audit/step-2-5-reaudit-2.md) |
-| 3 | Streaming API | yes | **PASS** (re-audit, at 1fb5f0f) | [1fb5f0f](https://github.com/muhammedts/ai-context-live-demo/commit/1fb5f0f) | [step-2-3-4-audit.md](audit/step-2-3-4-audit.md) |
-| 4 | Web page (generic AI assistant, from the Claude Design source in `design\`) | yes, rebuilt and wired 13 Dec | **PASS** (re-audit, at 339bbfb) | [339bbfb](https://github.com/muhammedts/ai-context-live-demo/commit/339bbfb) | [step-2-4-reaudit.md](audit/step-2-4-reaudit.md) |
-| 5 | Recorded-run fallback, one-click start | yes (merged into main 14 Dec) | FAIL (re-audit 2 at 5a5f366), fixed, waiting for re-audit | [dc3df8b](https://github.com/muhammedts/ai-context-live-demo/commit/dc3df8b) | [step-5-build.md](audit/step-5-build.md) |
-| 6 | Rehearsal report | `tests\rehearsal.py` built and tested; not run yet | | | [step-6-build.md](audit/step-6-build.md) |
+Claude Code built the demo step by step from `PLAN.md`, Codex audited each step, and two independent
+reviews (Fable, Astra) followed. The build notes, audit reports, reviews, run tables and screenshots were
+removed from the repository on 14 December 2026 to keep it to what the demo needs; they remain in Git
+history (any commit before the clean-up, for example [5a14cb1](https://github.com/muhammedts/ai-context-live-demo/tree/5a14cb1)).
 
 ## Measured on the presentation laptop
 
@@ -167,7 +160,7 @@ i7-1165G7, Iris Xe, 32 GB, Ollama on the CPU, `qwen3.5:4b`, about 6 output token
 
 **Current workbook: the realistic data estate** (14 December 2026, Tarek's decision card): 16 more data
 tables (backup, staging, invoice lines, orders, quotes, ledger, aging, drafts and others). Mode 2's
-semantic layer names them as not certified. Warm runs, alternating order (`audit\estate-measurement.md`):
+semantic layer names them as not certified. Warm runs, alternating order:
 
 | Question | Mode | Correct | Median total tokens | Median new tokens | Median seconds | Steps |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -181,33 +174,6 @@ semantic layer names them as not certified. Warm runs, alternating order (`audit
 Cold (model unloaded first), mode 2 answered in 68 to 83 s. Mode 1 hit the 120 s read timeout before
 its first reply. `run_demo` warms the model and both prompts before the room sees anything.
 
-Before the estate (four data tables), measured 13 December 2026 with the semantic layer (`audit\semantic-runs-revenue.md`: 20 alternating
-runs; `audit\semantic-runs-cash-segment.md`: 3 per mode for the two other preset questions). Strict
-scorers in `tests\score.py`. **New tokens** = input tokens Ollama had to process (not served from its
-prompt cache) + output tokens; total tokens stays input + output.
-
-| Question | Mode | Correct | Median total tokens | Median new tokens | Median seconds |
-| --- | --- | --- | --- | --- | --- |
-| Revenue | 2 · Data + Context | **10 of 10** | 2,841 | 391 | 41.9 |
-| Revenue | 1 · Data only | 0 of 10 | 2,961 | 511 | 54.3 |
-| Cash collected | 2 · Data + Context | **3 of 3** (with its SQL; 0 of 3 on the text alone) | 2,726 | 272 | 29.2 |
-| Cash collected | 1 · Data only | 0 of 3 | 2,739 | 285 | 30.0 |
-| Top segment | 2 · Data + Context | 0 of 3 | 2,976 | 520 | 49.2 |
-| Top segment | 1 · Data only | 0 of 3 | 3,079 | 623 | 54.6 |
-| Credit notes (preset since 13 Dec) | 2 · Data + Context | **3 of 3** | 2,910 | 454 | 50.9 |
-| Credit notes | 1 · Data only | 0 of 3 | 2,838 | 382 | 39.3 |
-
-Mode 2 is correct on revenue, cash and credit notes, and mode 1 on none. Mode 2 is cheaper and
-faster on revenue and cash; on the credit-notes question it used 72 more tokens and 12 s more
-(median) than mode 1, as measured. The 4B model gets the segment question wrong in both modes (it
-writes one company-wide total for every segment), so Tarek replaced that preset with "How much did
-credit notes reduce revenue last quarter?" on 13 December 2026 (`audit\semantic-runs-credit.md`;
-mode 1 answers 684,508 for October 2025 to March 2026). Mode 1 still answers
-17,115,692 or similar for revenue (invoices plus receipts, 15 July to 14 October).
-
-Earlier measurements (glossary appended to the raw schema, before 13 December afternoon):
-`audit\step-2-runs.md` (mode 2 4,708 tokens, median 93 s) and `audit\archive\step-2-runs-before-speedup.md`.
-
 ## Requirements
 
 - Windows 10 or 11 (built and tested on Windows 11).
@@ -215,7 +181,7 @@ Earlier measurements (glossary appended to the raw schema, before 13 December af
   `ollama pull qwen3.5:4b` (Apache 2.0). The app talks to it on `127.0.0.1:11434` only.
 - Python 3.12. This repo uses a portable Python 3.12.10 in `tools\python-nuget\` that is **not** in Git.
   To recreate it: download the PSF `python` 3.12.10 package from nuget.org, unzip it into
-  `tools\python-nuget\` (`audit\step-0-build.md` has the checksum), then create the virtual
+  `tools\python-nuget\`, then create the virtual
   environment below. Any Python 3.12 works.
 - Edge or Chrome for the page.
 - No internet at run time.
@@ -235,8 +201,7 @@ One click: double-click **Start AI Demo** (made by `make_shortcuts.ps1`), or `ru
 (proven from its log; on port 11435 when the tray Ollama holds 11434, which it leaves alone), starts
 the app and opens the page at once (about 12 s: recorded runs play with R, the header says "Model
 loading"), then warms the model (live answers ready after about 90 to 120 s from cold). If cloud-off
-cannot be proven it starts replay-only. `run_demo.bat -Stop` stops what it started. Network-off check:
-`audit\network-off-checklist.md`.
+cannot be proven it starts replay-only. `run_demo.bat -Stop` stops what it started.
 
 ## Folder structure
 
@@ -253,10 +218,10 @@ cannot be proven it starts replay-only. `run_demo.bat -Stop` stops what it start
 | `run_demo.bat`, `run_demo.ps1` | One-click start and stop (`-Stop`) |
 | `make_shortcuts.ps1`, `icons\` | Creates the Start AI Demo and Stop AI Demo icons in this folder (the `.lnk` files hold absolute paths, so they are not in Git); `icons\make_icon.py` draws the two `.ico` files with the standard library |
 | `data\demo_data.xlsx`, `data\make_demo_data.py` | The workbook and its deterministic generator |
-| `tests\` | Tests, the scorer, run and log checkers, browser and network checks |
+| `tests\` | Tests, the scorer, the rehearsal, and the page checks in a real browser (`browser_check.py`, `replay_check.py`, `noquery_check.py`; their screenshots go to `runs\checks\`) |
+| `replay\` | The six pinned recorded runs and `pinned.txt` (newer runs are saved here too but not in Git) |
 | `.github\workflows\tests.yml` | GitHub runs the offline test suite on Windows on every push |
-| `audit\` | Build notes, Codex reports, run tables, screenshots, parent-folder baselines |
-| `runs\` | One JSON-lines log per question (not in Git) |
+| `runs\` | One JSON-lines log per question, launcher logs, check output (not in Git) |
 
 ## The workbook and the ctx_ rule
 
@@ -275,7 +240,7 @@ layer: …"), so a typo never passes silently.
 ## Key decisions
 
 - **Setup scope:** only the Ollama install and its model store (and later Git for Windows) live
-  outside this folder; see `audit\changes-outside-folder.md`.
+  outside this folder.
 - **4B model:** `qwen3.5:9b` measured 3.6 tokens/s on this laptop, so the plan's rule switched to
   the 4B (about 6 tokens/s).
 - **Cutoff 120 s** (13 December 2026, was 60 s): warm mode 2 answers measured 94 to 132 s; Tarek
@@ -283,12 +248,3 @@ layer: …"), so a typo never passes silently.
 - **`think: false`:** Qwen's thinking mode off, for speed and comparable token counts.
 - **`num_ctx: 8192`:** room for the prompt plus query results, the same for both modes.
 - **Temperature 0, seed 42**, fresh conversation per question.
-
-## How this was built
-
-Claude Code (`CLAUDE.md`) builds one step at a time from `PLAN.md`, writes
-`audit\step-N-build.md` and stops. Codex (`AGENTS.md`) audits the step independently and writes a
-PASS/FAIL report. On FAIL, Claude Code copies the report into `audit\` unchanged, accepts or
-rejects each finding with a reason, fixes, and adds a "Fixes" section. Each passed step is
-committed and pushed with its link in the build notes. `PROMPT_CLAUDE_DESIGN.md` is the brief for
-the generic assistant UI being designed with Claude Design.

@@ -98,7 +98,7 @@ All files live in `D:\Cowork\RC_events\Modern Data Platforms Building an AI-Read
 | `data\make_demo_data.py` | Rebuilds the sample workbook |
 | `replay\` | Saved good runs for the fallback |
 | `tests\` | Automated checks |
-| `audit\` | Codex writes one report per step here |
+| `audit\` | Codex wrote one report per step here (removed 14 December 2026, see below) |
 | `run_demo.bat` | Starts Ollama, warms the model, starts the app, opens the page |
 
 ## Excel workbook
@@ -150,6 +150,8 @@ The app also logs `prompt_eval_cached_count`, the prompt tokens Ollama read from
 Tokens, steps and time are observations, not targets. Tab 1 may take more steps, because the model explores the tables. It may also cost fewer tokens: Tab 2 starts with a longer prompt, because it carries the context. The rehearsal in step 6 measures both. If Tab 2 costs more, Tarek says so on stage and adds "tokens per correct answer", where Tab 1 has no correct answer to divide by. The counters are never adjusted.
 
 ## Build steps and Codex audits
+
+Note (14 December 2026, Tarek: "Clean up the reviews and all this not required stuff, and remove it from Git"): the build is done. `audit\` (build notes, Codex audits, the Fable and Astra reviews, run tables, screenshots), `design\`, the agent prompt files (`AGENTS.md`, `PROMPT_*.md`) and build-only scripts were removed from the repository. They remain in Git history (any commit up to 5a14cb1). The process below is kept as the record of how it was built.
 
 Claude Code builds one step at a time, and Codex audits each step before the next one starts. Both work in the same folder and talk through files in `live-demo\audit\`.
 

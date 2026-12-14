@@ -85,7 +85,7 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--browser", choices=sorted(BROWSERS), default="edge")
     ap.add_argument("--app", default="http://127.0.0.1:8766")
-    ap.add_argument("--out", default=str(ROOT / "audit" / "step-5-screens"))
+    ap.add_argument("--out", default=str(ROOT / "runs" / "checks" / "replay"))
     ap.add_argument("--stop-ollama-pid", type=int, help="the demo's own Ollama, stopped for part 4")
     a = ap.parse_args()
     assert a.app.startswith("http://127.0.0.1:"), "loopback only"

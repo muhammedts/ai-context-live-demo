@@ -1,6 +1,6 @@
 /* AI Assistant: the live page. Plain JavaScript, no framework, no remote calls.
  *
- * Built from the Claude Design source in design\ (kept unchanged as the reference), wired to the
+ * Built from the Claude Design source (in Git history since 14 Dec 2026), wired to the
  * local server on 127.0.0.1:
  *   GET  /health    model name and status (header dot, footer)
  *   GET  /workbook  every sheet, for the Data view

@@ -17,7 +17,7 @@ different setup:
 Tamper evidence: ``seal_sha256`` is the SHA-256 of the record's canonical JSON without the seal.
 Any edit to the events, the answer or the metadata changes it, and the server refuses to serve a
 record whose seal does not match. (Someone who edits a record and recomputes the hash on purpose
-is not stopped by this; the run log hash and the run logs kept in ``audit\\`` let an auditor
+is not stopped by this; the run log hash (its log stays in ``runs\\`` on the laptop) lets an auditor
 cross-check.)
 """
 from __future__ import annotations

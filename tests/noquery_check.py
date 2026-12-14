@@ -57,7 +57,7 @@ CARDS_JS = r"""[...document.querySelectorAll('.card')].map(c => ({mode: c.datase
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--browser", choices=sorted(BROWSERS), default="edge")
-    ap.add_argument("--out", default=str(ROOT / "audit" / "astra-screens"))
+    ap.add_argument("--out", default=str(ROOT / "runs" / "checks" / "noquery"))
     a = ap.parse_args()
     sys.stdout.reconfigure(encoding="utf-8")
     out = Path(a.out)
