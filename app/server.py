@@ -95,7 +95,12 @@ def ollama_client(cfg: dict) -> httpx.Client:
 
 
 class OllamaError(RuntimeError):
-    """A failure the presenter should see as a clear message."""
+    """A failure the presenter should see as a clear message. ``code`` is the error code the page
+    gets (model_missing, bad_tool_call, ollama_error), set where the failure is recognised."""
+
+    def __init__(self, message: str, code: str = "ollama_error"):
+        super().__init__(message)
+        self.code = code
 
 
 def _ollama_http_error(status: int, body: bytes, model: str) -> OllamaError:
@@ -104,9 +109,9 @@ def _ollama_http_error(status: int, body: bytes, model: str) -> OllamaError:
     except (ValueError, AttributeError):
         detail = body[:200].decode("utf-8", "replace")
     if status == 404 and "not found" in detail.lower():
-        return OllamaError(f"the model {model} is not pulled in Ollama (run: ollama pull {model})")
+        return OllamaError(f"the model {model} is not pulled in Ollama (run: ollama pull {model})", "model_missing")
     if "tool" in detail.lower() or "pars" in detail.lower():
-        return OllamaError(f"the model's reply could not be read as a tool call: {detail}")
+        return OllamaError(f"the model's reply could not be read as a tool call: {detail}", "bad_tool_call")
     return OllamaError(f"Ollama returned HTTP {status}: {detail or 'no detail'}")
 
 
@@ -227,6 +232,14 @@ class Demo:
         t0 = time.perf_counter()
         totals = {"input": 0, "output": 0, "total": 0, "cached": None, "new": 0, "steps": 0, "seconds": 0.0}
 
+        def fail(code: str, message: str) -> dict:
+            """The one way a run ends with an error: logged, then the page's error event."""
+            if code == "cancelled":
+                log.write("cancelled", **tick())
+            else:
+                log.write("error", message=message, **tick())
+            return {"type": "error", "code": code, "message": message, **tick()}
+
         def tick() -> dict:
             totals["total"] = totals["input"] + totals["output"]
             # new tokens: input tokens Ollama had to process (not served from its prompt cache) + output
@@ -258,9 +271,10 @@ class Demo:
                             raise OllamaError("Ollama sent a reply line that is not valid JSON") from None
                         if chunk.get("error"):
                             detail = str(chunk["error"])
-                            raise OllamaError(("the model's reply could not be read as a tool call: "
-                                               if "tool" in detail.lower() or "pars" in detail.lower()
-                                               else "Ollama error: ") + detail)
+                            if "tool" in detail.lower() or "pars" in detail.lower():
+                                raise OllamaError("the model's reply could not be read as a tool call: " + detail,
+                                                  "bad_tool_call")
+                            raise OllamaError("Ollama error: " + detail)
                         msg = chunk.get("message") or {}
                         if msg.get("content"):
                             content += msg["content"]
@@ -302,30 +316,19 @@ class Demo:
                 log.write("done", **done)
                 yield done
         except Cancelled:
-            log.write("cancelled", **tick())
-            yield {"type": "error", "code": "cancelled", "message": "the question was cancelled", **tick()}
+            yield fail("cancelled", "the question was cancelled")
         except httpx.ConnectError:
-            msg = f"Ollama is not running at {cfg['ollama_host']}. Start Ollama and ask again."
-            log.write("error", message=msg, **tick())
-            yield {"type": "error", "code": "ollama_down", "message": msg, **tick()}
+            yield fail("ollama_down", f"Ollama is not running at {cfg['ollama_host']}. Start Ollama and ask again.")
         except httpx.TimeoutException:
-            msg = (f"the model did not answer within {cfg.get('ollama_read_timeout_seconds', 120)} seconds "
-                   "and the question was stopped")
-            log.write("error", message=msg, **tick())
-            yield {"type": "error", "code": "timeout", "message": msg, **tick()}
+            yield fail("timeout", f"the model did not answer within {cfg.get('ollama_read_timeout_seconds', 120)} "
+                                  "seconds and the question was stopped")
         except OllamaError as e:
-            log.write("error", message=str(e), **tick())
-            code = "model_missing" if "not pulled" in str(e) else (
-                "bad_tool_call" if "tool call" in str(e) else "ollama_error")
-            yield {"type": "error", "code": code, "message": str(e), **tick()}
+            yield fail(e.code, str(e))
         except (httpx.HTTPError, OSError) as e:
             if cancel.is_set():
-                log.write("cancelled", **tick())
-                yield {"type": "error", "code": "cancelled", "message": "the question was cancelled", **tick()}
+                yield fail("cancelled", "the question was cancelled")
             else:
-                msg = f"the connection to Ollama failed: {e.__class__.__name__}"
-                log.write("error", message=msg, **tick())
-                yield {"type": "error", "code": "ollama_error", "message": msg, **tick()}
+                yield fail("ollama_error", f"the connection to Ollama failed: {e.__class__.__name__}")
         finally:
             cancel.bind_client(None)
             log.close()
