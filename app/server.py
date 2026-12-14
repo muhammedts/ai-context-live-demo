@@ -36,6 +36,7 @@ import datetime as dt
 import ipaddress
 import json
 import queue
+import sys
 import threading
 import time
 from contextlib import asynccontextmanager
@@ -185,6 +186,8 @@ class Demo:
         self.wb = load_workbook(self.workbook_path)
         # This process needs only the texts and table list; every query runs in the worker's own copy.
         self.wb.con.close()
+        for line in self.wb.unmatched_context:   # a typo in a context sheet must not pass silently
+            print(f"context row left out of the semantic layer: {line}", file=sys.stderr, flush=True)
         self.worker = SqlWorker(self.workbook_path, self.wb.tables,
                                 timeout=float(self.cfg.get("sql_timeout_seconds", 5)))
         self.client_factory = client_factory or (lambda: ollama_client(self.cfg))

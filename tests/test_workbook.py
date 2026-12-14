@@ -697,3 +697,17 @@ def test_semantic_layer_is_built_only_from_the_workbook(tmp_path):
     assert loaded.semantic_text == ("TABLE Sales: one row per sale\n- Day DATE\n- Amount BIGINT: sold, euros\n"
                                     "- Extra VARCHAR\n\nHOUSE RULES\n- Weeks start on Sunday.\n")
     assert "Ghost" not in loaded.semantic_text and "euros" not in loaded.schema_text
+
+
+def test_context_rows_that_name_no_real_table_or_column_are_reported(wb):
+    from app.workbook import unmatched_context
+    assert wb.unmatched_context == []   # the shipped workbook has none
+    cols = {"INV_HDR": [("INV_NO", "VARCHAR"), ("AMT_LC", "BIGINT")]}
+    ctx = {"ctx_columns": (["TABLE_NAME", "COLUMN_NAME", "MEANING"],
+                           [["inv_hdr", "amt_lc", "ok, any case"], ["INV_HDR", "AMT_LCX", "typo"], ["INV_HDRX", "INV_NO", "typo"]]),
+           "ctx_tables": (["TABLE_NAME", "MEANING"], [["INV_HDR", "ok"], ["CN_HDR", "missing"], [None, "blank"]]),
+           "ctx_rules": (["RULE"], [["no table column: not checked"]])}
+    assert unmatched_context(ctx, cols) == [
+        "ctx_columns: column INV_HDR.AMT_LCX is not in the data",
+        "ctx_columns: table INV_HDRX is not a data table",
+        "ctx_tables: table CN_HDR is not a data table"]

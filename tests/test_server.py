@@ -290,3 +290,24 @@ def test_server_binds_to_127_0_0_1_only(monkeypatch):
     monkeypatch.setattr(uvicorn, "run", lambda app, **kw: seen.update(kw))
     server.main()
     assert server.HOST == "127.0.0.1" and seen["host"] == "127.0.0.1" and seen["port"] == 8765
+
+
+def test_demo_reports_context_rows_that_match_no_data(tmp_path, capsys):
+    import openpyxl
+    book = openpyxl.Workbook()
+    ws = book.active
+    ws.title = "T1"
+    ws.append(["A_CD", "B_AMT"])
+    ws.append(["x", 1])
+    ctx = book.create_sheet("ctx_columns")
+    ctx.append(["TABLE_NAME", "COLUMN_NAME", "MEANING"])
+    ctx.append(["T1", "A_CD", "fine"])
+    ctx.append(["T1", "B_AMTX", "a typo"])
+    path = tmp_path / "book.xlsx"
+    book.save(path)
+    demo = server.Demo(workbook_path=path, log_dir=None)
+    try:
+        err = capsys.readouterr().err
+    finally:
+        demo.close()
+    assert "context row left out of the semantic layer: ctx_columns: column T1.B_AMTX is not in the data" in err

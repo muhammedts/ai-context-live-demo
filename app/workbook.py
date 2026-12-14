@@ -80,6 +80,7 @@ class LoadedWorkbook:
     schema_text: str
     context_text: str
     semantic_text: str = ""
+    unmatched_context: list[str] = field(default_factory=list)   # context rows naming no real table/column
     columns: dict[str, list[tuple[str, str]]] = field(default_factory=dict)  # table -> [(column, type)]
     skipped_sheets: list[str] = field(default_factory=list)  # sheets with no cells at all
 
@@ -257,6 +258,29 @@ def _key(s) -> str:
     return render(s).strip().lower()
 
 
+def unmatched_context(ctx: dict[str, tuple[list[str], list[list]]], columns: dict[str, list[tuple[str, str]]]) -> list[str]:
+    """Context rows that name a table or column the data does not have (a typo, or a renamed column).
+    They are left out of the semantic layer; this lists them so the loader can say so instead of
+    dropping them silently. Names match case-insensitively, as in DuckDB."""
+    real = {t.lower(): {c.lower() for c, _ in cols} for t, cols in columns.items()}
+    out = []
+    for name, (header, rows) in ctx.items():
+        keys = [_key(h) for h in header]
+        if "table_name" not in keys:
+            continue
+        ti = keys.index("table_name")
+        ci = keys.index("column_name") if "column_name" in keys else None
+        for r in rows:
+            table = render(r[ti]).strip()
+            if not table:
+                continue
+            if table.lower() not in real:
+                out.append(f"{name}: table {table} is not a data table")
+            elif ci is not None and render(r[ci]).strip() and render(r[ci]).strip().lower() not in real[table.lower()]:
+                out.append(f"{name}: column {table}.{render(r[ci]).strip()} is not in the data")
+    return out
+
+
 def build_semantic_text(ctx: dict[str, tuple[list[str], list[list]]], columns: dict[str, list[tuple[str, str]]]) -> str:
     """The semantic layer: the data tables the context sheets document, with their columns (real names
     and types) and meaning, then every other context sheet as a list of "first cell: other cells" lines.
@@ -367,6 +391,7 @@ def load_workbook(path: str | Path = DEFAULT_WORKBOOK, lock: bool = True) -> Loa
         schema_text=_join_blocks(schema_lines),
         context_text=_join_blocks(context_lines),
         semantic_text=build_semantic_text(ctx_sheets, columns),
+        unmatched_context=unmatched_context(ctx_sheets, columns),
         columns=columns,
         skipped_sheets=skipped,
     )
