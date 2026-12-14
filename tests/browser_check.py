@@ -226,13 +226,18 @@ def wait_done(cdp: Cdp, limit: float = 400, at30=None) -> float:
     raise TimeoutError(f"no final event after {limit} s")
 
 
-def stop_browser(proc: subprocess.Popen) -> None:
+def stop_browser(proc: subprocess.Popen, profile: Path) -> None:
     """Stop the browser this check started and every process it spawned. Stopping only the main
     process leaves Edge's child processes holding the profile and the debugging port, and the next
     check would then talk to that old browser."""
     if sys.platform == "win32":
-        subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], stdout=subprocess.DEVNULL,
-                       stderr=subprocess.DEVNULL, check=False)
+        subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"], capture_output=True)
+        # the browser may hand over to a new process; also stop whatever still runs on this test profile
+        subprocess.run(["powershell", "-NoProfile", "-Command",
+                        "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -and "
+                        "$_.CommandLine.Contains($env:RC_TEST_PROFILE) } | "
+                        "ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"],
+                       capture_output=True, env={**os.environ, "RC_TEST_PROFILE": str(profile)})
     else:
         proc.terminate()
     try:
@@ -399,7 +404,7 @@ def main() -> int:
             elif m == "Log.entryAdded" and p["entry"]["level"] in ("error", "warning"):
                 report["console"].append(f"log {p['entry']['level']}: {p['entry'].get('text', '')[:200]} {p['entry'].get('url', '')}")
     finally:
-        stop_browser(proc)
+        stop_browser(proc, profile)
         shutil.rmtree(profile, ignore_errors=True)
 
     probe = "GET https://example.com/"  # the check's own deliberate internet probe, not a page request
